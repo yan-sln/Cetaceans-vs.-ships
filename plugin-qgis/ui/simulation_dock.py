@@ -120,8 +120,6 @@ class SimulationDock(QDockWidget):
 
 
     def setServerStarted(self, started):
-        """Actualise l'état du serveur et du panneau."""
-
         self.server_button.setEnabled(not started)
 
         if started:
@@ -129,10 +127,10 @@ class SimulationDock(QDockWidget):
         else:
             self.server_button.setText("Démarrer le serveur")
 
-        self.controls_group.setEnabled(started)
+        # Les commandes restent désactivées tant que l'API
+        # n'a pas confirmé qu'elle est prête.
+        self.controls_group.setEnabled(False)
 
-        if not started:
-            self.start_button.setEnabled(False)
-            self.pause_button.setEnabled(False)
-            self.resume_button.setEnabled(False)
-            self.restart_button.setEnabled(False)
+
+    def setApiReady(self, ready):
+        self.controls_group.setEnabled(ready)
