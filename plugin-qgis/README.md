@@ -11,3 +11,8 @@ uv run pytest
 
 zip -r plugin.zip plugin-qgis -x "*/.*"
 ```
+
+```bash
+uv pip install pre-commit
+uv run pre-commit run --all-files
+```

@@ -11,13 +11,14 @@ class ServerManager(QObject):
     statusChanged = pyqtSignal(str)
     outputReceived = pyqtSignal(str)
 
+    standardOutputReceived = pyqtSignal(str)
+    standardErrorReceived = pyqtSignal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
 
         self.process = QProcess(self)
-        self.process.setProcessChannelMode(
-            QProcess.ProcessChannelMode.SeparateChannels
-        )
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
 
         # Arborescence actuelle :
         # projet/
@@ -30,12 +31,8 @@ class ServerManager(QObject):
         self.process.started.connect(self._on_started)
         self.process.finished.connect(self._on_finished)
         self.process.errorOccurred.connect(self._on_error)
-        self.process.readyReadStandardOutput.connect(
-            self._read_stdout
-        )
-        self.process.readyReadStandardError.connect(
-            self._read_stderr
-        )
+        self.process.readyReadStandardOutput.connect(self._read_stdout)
+        self.process.readyReadStandardError.connect(self._read_stderr)
 
     def start(self):
         """Lance go run depuis le dossier server/."""
@@ -45,23 +42,21 @@ class ServerManager(QObject):
             return False
 
         if not self.server_dir.is_dir():
-            self.statusChanged.emit(
-                f"Dossier serveur introuvable : {self.server_dir}"
-            )
+            self.statusChanged.emit(f"Dossier serveur introuvable : {self.server_dir}")
             return False
 
         if not self.main_file.is_file():
-            self.statusChanged.emit(
-                f"Point d'entrée Go introuvable : {self.main_file}"
-            )
+            self.statusChanged.emit(f"Point d'entrée Go introuvable : {self.main_file}")
             return False
 
         self.process.setWorkingDirectory(str(self.server_dir))
         self.process.setProgram("go")
-        self.process.setArguments([
-            "run",
-            "./cmd/simulation/main.go",
-        ])
+        self.process.setArguments(
+            [
+                "run",
+                "./cmd/simulation/main.go",
+            ]
+        )
 
         self.statusChanged.emit("Démarrage du processus Go...")
         self.process.start()
@@ -84,15 +79,11 @@ class ServerManager(QObject):
         return self.process.state() == QProcess.Running
 
     def _on_started(self):
-        self.statusChanged.emit(
-            "Processus Go démarré - API en attente"
-        )
+        self.statusChanged.emit("Processus Go démarré - API en attente")
         self.processStarted.emit()
 
     def _on_finished(self, exit_code, exit_status):
-        self.statusChanged.emit(
-            f"Processus Go arrêté (code {exit_code})"
-        )
+        self.statusChanged.emit(f"Processus Go arrêté (code {exit_code})")
         self.processFinished.emit(exit_code, exit_status)
 
     def _on_error(self, error):
@@ -102,17 +93,19 @@ class ServerManager(QObject):
 
     def _read_stdout(self):
         data = bytes(self.process.readAllStandardOutput())
+
         if data:
-            self.outputReceived.emit(data.decode("utf-8", errors="replace"))
+            message = data.decode("utf-8", errors="replace")
+            self.standardOutputReceived.emit(message)
 
     def _read_stderr(self):
         data = bytes(self.process.readAllStandardError())
+
         if data:
-            self.outputReceived.emit(data.decode("utf-8", errors="replace"))
+            message = data.decode("utf-8", errors="replace")
+            self.standardErrorReceived.emit(message)
 
     def _kill_if_running(self):
         if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.statusChanged.emit(
-                "Arrêt forcé du processus Go"
-            )
+            self.statusChanged.emit("Arrêt forcé du processus Go")
             self.process.kill()
