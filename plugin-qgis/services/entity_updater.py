@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 class EntityUpdater:
     """Regroupe les changements reçus du moteur avant leur affichage."""
 
@@ -60,7 +58,5 @@ class EntityUpdater:
 
     def has_pending_updates(self):
         return bool(
-            self.pending_states
-            or self.pending_deletions
-            or self.pending_collisions
+            self.pending_states or self.pending_deletions or self.pending_collisions
         )

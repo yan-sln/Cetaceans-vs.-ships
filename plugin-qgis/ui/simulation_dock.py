@@ -1,13 +1,11 @@
-# -*- coding: utf-8 -*-
-
 from qgis.PyQt.QtCore import pyqtSignal
 from qgis.PyQt.QtWidgets import (
     QDockWidget,
-    QWidget,
-    QVBoxLayout,
-    QLabel,
     QGroupBox,
+    QLabel,
     QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 
@@ -30,18 +28,14 @@ class SimulationDock(QDockWidget):
 
         self.title_label = QLabel("<b>Cetaceans vs Ships</b>")
         self.status_label = QLabel("Plugin chargé")
-        self.simulation_status_label = QLabel(
-            "Serveur non démarré"
-        )
+        self.simulation_status_label = QLabel("Serveur non démarré")
 
         # Serveur
         self.server_group = QGroupBox("Serveur")
         server_layout = QVBoxLayout(self.server_group)
 
         self.server_button = QPushButton("Démarrer le serveur")
-        self.server_button.clicked.connect(
-            self.serverStartRequested.emit
-        )
+        self.server_button.clicked.connect(self.serverStartRequested.emit)
 
         server_layout.addWidget(self.server_button)
 
@@ -114,14 +108,9 @@ class SimulationDock(QDockWidget):
         self.start_button.setEnabled(state == "ready")
         self.pause_button.setEnabled(state == "running")
         self.resume_button.setEnabled(state == "paused")
-        self.restart_button.setEnabled(
-            state in ("ready", "running", "paused")
-        )
-
+        self.restart_button.setEnabled(state in ("ready", "running", "paused"))
 
     def setServerStarted(self, started):
-        """Actualise l'état du serveur et du panneau."""
-
         self.server_button.setEnabled(not started)
 
         if started:
@@ -129,10 +118,9 @@ class SimulationDock(QDockWidget):
         else:
             self.server_button.setText("Démarrer le serveur")
 
-        self.controls_group.setEnabled(started)
+        # Les commandes restent désactivées tant que l'API
+        # n'a pas confirmé qu'elle est prête.
+        self.controls_group.setEnabled(False)
 
-        if not started:
-            self.start_button.setEnabled(False)
-            self.pause_button.setEnabled(False)
-            self.resume_button.setEnabled(False)
-            self.restart_button.setEnabled(False)
+    def setApiReady(self, ready):
+        self.controls_group.setEnabled(ready)

@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
 
@@ -27,18 +25,18 @@ class MockGoClient(QObject):
         self.timer.setInterval(100)
         self.timer.timeout.connect(self._generate_update)
 
-
     def connect_mock(self):
         """Simule la connexion et envoie le snapshot initial."""
 
         self.connected = True
         self.statusChanged.emit("Connecté au moteur mock")
 
-        self.messageReceived.emit({
-            "type": "entity_updates",
-            "entities": self._initial_entities(),
-        })
-
+        self.messageReceived.emit(
+            {
+                "type": "entity_updates",
+                "entities": self._initial_entities(),
+            }
+        )
 
     def start_simulation(self):
         if not self.connected:
@@ -47,10 +45,12 @@ class MockGoClient(QObject):
         # Après une réinitialisation, renvoyer les entités
         # au prochain démarrage de la simulation.
         if self.needs_snapshot:
-            self.messageReceived.emit({
-                "type": "entity_updates",
-                "entities": self._initial_entities(),
-            })
+            self.messageReceived.emit(
+                {
+                    "type": "entity_updates",
+                    "entities": self._initial_entities(),
+                }
+            )
             self.needs_snapshot = False
 
         self.running = True
@@ -88,9 +88,7 @@ class MockGoClient(QObject):
     def set_parameter(self, name, value):
         """Accepte temporairement un paramètre sans calcul métier."""
 
-        self.statusChanged.emit(
-            f"Paramètre mock reçu : {name} = {value}"
-        )
+        self.statusChanged.emit(f"Paramètre mock reçu : {name} = {value}")
         return True
 
     def disconnect_mock(self):
@@ -142,39 +140,43 @@ class MockGoClient(QObject):
         # Déplacement fictif du navire pour tester l'affichage.
         self.ship_longitude += 0.0002
 
-        self.messageReceived.emit({
-            "type": "entity_updates",
-            "entities": [
-                {
-                    "id": "ship_001",
-                    "entity_type": "ship",
-                    "coordinates": {
-                        "longitude": self.ship_longitude,
-                        "latitude": self.ship_latitude,
-                    },
-                    "rotation": 90.0,
-                    "extra": {
-                        "speed": 12.0,
-                        "length": 120.0,
-                    },
-                    "revision": self.revision,
-                }
-            ],
-        })
+        self.messageReceived.emit(
+            {
+                "type": "entity_updates",
+                "entities": [
+                    {
+                        "id": "ship_001",
+                        "entity_type": "ship",
+                        "coordinates": {
+                            "longitude": self.ship_longitude,
+                            "latitude": self.ship_latitude,
+                        },
+                        "rotation": 90.0,
+                        "extra": {
+                            "speed": 12.0,
+                            "length": 120.0,
+                        },
+                        "revision": self.revision,
+                    }
+                ],
+            }
+        )
 
         # Un événement fictif, envoyé une seule fois.
         if self.tick_count == 40:
-            self.messageReceived.emit({
-                "type": "collision",
-                "event": {
-                    "event_id": "collision_mock_001",
-                    "ship_id": "ship_001",
-                    "cetacean_id": "cetacean_001",
-                    "simulation_time": self.simulation_time,
-                    "fatal": False,
-                    "coordinates": {
-                        "longitude": self.ship_longitude,
-                        "latitude": self.ship_latitude,
+            self.messageReceived.emit(
+                {
+                    "type": "collision",
+                    "event": {
+                        "event_id": "collision_mock_001",
+                        "ship_id": "ship_001",
+                        "cetacean_id": "cetacean_001",
+                        "simulation_time": self.simulation_time,
+                        "fatal": False,
+                        "coordinates": {
+                            "longitude": self.ship_longitude,
+                            "latitude": self.ship_latitude,
+                        },
                     },
-                },
-            })
+                }
+            )
