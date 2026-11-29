@@ -1,39 +1,27 @@
 openapi: 3.1.0
-
 info:
   title: Cetaceans vs Ships - Simulation API
   version: 1.0.0
   description: |
     API de contrôle du moteur de simulation maritime.
-
-    Le serveur Go est responsable de la logique métier et de l'état
-    de la simulation. Le plugin QGIS utilise cette API pour contrôler
-    le moteur et modifier ses paramètres.
-
-    Les commandes et paramètres passent par HTTP REST.
-    Les positions, snapshots et changements d'état sont transmis
-    par une connexion WebSocket distincte.
-
+    Go porte la logique métier. Le plugin QGIS utilise REST pour les commandes
+    et WebSocket pour recevoir les snapshots, mises à jour et états.
 servers:
   - url: http://127.0.0.1:8765
     description: Serveur local de simulation
-
 tags:
   - name: Health
     description: Disponibilité du serveur et état courant
   - name: Simulation
-    description: Commandes de contrôle de la simulation
+    description: Commandes de contrôle
   - name: Parameters
     description: Modification des paramètres
   - name: Realtime
     description: Flux temps réel WebSocket
-
 paths:
-
   /health:
     get:
-      tags:
-        - Health
+      tags: [Health]
       summary: Vérifier la disponibilité du serveur
       operationId: getHealth
       responses:
@@ -49,11 +37,9 @@ paths:
                 simulation_time: 0
         "500":
           $ref: "#/components/responses/InternalServerError"
-
   /simulation/start:
     post:
-      tags:
-        - Simulation
+      tags: [Simulation]
       summary: Démarrer la simulation
       operationId: startSimulation
       responses:
@@ -63,18 +49,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommandResponse"
-              example:
-                success: true
-                message: Simulation démarrée
+              example: {success: true, message: Simulation démarrée}
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
-
   /simulation/pause:
     post:
-      tags:
-        - Simulation
+      tags: [Simulation]
       summary: Mettre la simulation en pause
       operationId: pauseSimulation
       responses:
@@ -84,18 +66,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommandResponse"
-              example:
-                success: true
-                message: Simulation mise en pause
+              example: {success: true, message: Simulation mise en pause}
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
-
   /simulation/resume:
     post:
-      tags:
-        - Simulation
+      tags: [Simulation]
       summary: Reprendre une simulation en pause
       operationId: resumeSimulation
       responses:
@@ -105,25 +83,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommandResponse"
-              example:
-                success: true
-                message: Simulation reprise
+              example: {success: true, message: Simulation reprise}
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
-
   /simulation/restart:
     post:
-      tags:
-        - Simulation
+      tags: [Simulation]
       summary: Réinitialiser la simulation
       description: |
-        Recrée le monde et le moteur de simulation à partir de la
-        configuration initiale du serveur.
-
-        Le temps simulé est remis à zéro. Un nouveau snapshot est
-        publié sur le WebSocket.
+        Recrée le monde à partir de la configuration initiale.
+        Le temps simulé revient à zéro et un nouveau snapshot doit être publié.
       operationId: restartSimulation
       responses:
         "200":
@@ -132,45 +103,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommandResponse"
-              example:
-                success: true
-                message: Simulation réinitialisée
+              example: {success: true, message: Simulation réinitialisée}
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
-
   /simulation/parameters/{name}:
     put:
-      tags:
-        - Parameters
-      summary: Modifier un paramètre de simulation
-      description: |
-        Modifie individuellement un paramètre du moteur.
-
-        Le paramètre actuellement pris en charge est ship_speed.
-        Sa valeur est exprimée dans l'unité utilisée par le moteur
-        Go pour la vitesse des navires.
-
-        Le serveur confirme la modification ou retourne une erreur.
+      tags: [Parameters]
+      summary: Modifier un paramètre
       operationId: setSimulationParameter
       parameters:
         - name: name
           in: path
           required: true
-          description: Nom du paramètre à modifier
+          description: Nom du paramètre
           schema:
             type: string
-            enum:
-              - ship_speed
+            enum: [ship_speed]
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/ParameterRequest"
-            example:
-              value: 12
+            example: {value: 12}
       responses:
         "200":
           description: Paramètre modifié
@@ -178,9 +135,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommandResponse"
-              example:
-                success: true
-                message: Paramètre modifié
         "400":
           description: Paramètre invalide ou non pris en charge
           content:
@@ -192,186 +146,158 @@ paths:
                 message: ship_speed doit être un nombre positif ou nul
         "500":
           $ref: "#/components/responses/InternalServerError"
-
   /ws:
     get:
-      tags:
-        - Realtime
-      summary: Connexion au flux temps réel
+      tags: [Realtime]
+      summary: Établir la connexion au flux temps réel
       description: |
-        Cette route permet d'établir une connexion WebSocket.
-
-        Le serveur envoie immédiatement un snapshot complet lors
-        de la connexion, puis transmet les messages correspondant
-        aux changements de la simulation.
-
-        Types de messages actuellement implémentés :
-
-        - snapshot : état complet des entités et des routes.
-        - entity_updates : liste des entités modifiées.
-        - simulation_status : état et temps courant de la simulation.
-
-        Les messages sont des objets JSON.
-
-        Cette route utilise une mise à niveau HTTP vers WebSocket.
-        La description du protocole WebSocket est complétée par
-        l'extension x-websocket ci-dessous.
+        Négociation HTTP Upgrade vers WebSocket. Les messages sont des objets
+        JSON transmis dans des trames texte. Le serveur envoie un snapshot
+        complet à la connexion, puis les mises à jour et changements d'état.
+        Les types documentés comme implémentés sont snapshot, entity_updates
+        et simulation_status. Les messages collision, entity_update unitaire
+        et entity_delete restent des évolutions prévues.
       operationId: connectSimulationWebSocket
       x-websocket:
         url: ws://127.0.0.1:8765/ws
         direction: server-to-client
+        handshake:
+          method: GET
+          protocol: WebSocket
+          upgrade: websocket
+        messageEncoding: JSON text frames
+        initialMessage:
+          $ref: "#/components/schemas/SnapshotMessage"
         messages:
           - $ref: "#/components/schemas/SnapshotMessage"
           - $ref: "#/components/schemas/EntityUpdatesMessage"
           - $ref: "#/components/schemas/SimulationStatusMessage"
+        behavior:
+          - Un snapshot complet est envoyé à chaque nouvelle connexion.
+          - Les messages entity_updates contiennent les entités modifiées.
+          - Un redémarrage provoque la publication d'un nouveau snapshot.
+          - Une reconnexion est suivie d'un snapshot de resynchronisation.
       responses:
         "101":
-          description: Connexion WebSocket établie
+          description: Connexion WebSocket établie (HTTP Upgrade)
         "400":
           description: Échec de la négociation WebSocket
-
 components:
-
   schemas:
-
     SimulationState:
       type: string
+      enum: [ready, running, paused, stopped, finished]
       description: État du moteur de simulation
-      enum:
-        - ready
-        - running
-        - paused
-        - stopped
-        - finished
-
     HealthResponse:
       type: object
-      required:
-        - status
-        - simulation_state
-        - simulation_time
+      required: [status, simulation_state, simulation_time]
       properties:
         status:
           type: string
-          enum:
-            - ready
-          description: Disponibilité du serveur
+          enum: [ready]
         simulation_state:
           $ref: "#/components/schemas/SimulationState"
         simulation_time:
           type: number
           format: double
           description: Temps simulé écoulé
-
     CommandResponse:
       type: object
-      required:
-        - success
-        - message
+      required: [success, message]
       properties:
         success:
           type: boolean
-          description: Indique si la commande a été exécutée
         message:
           type: string
-          description: Résultat ou motif de l'échec
-
     ParameterRequest:
       type: object
-      required:
-        - value
+      required: [value]
       properties:
         value:
           type: number
-          description: Valeur numérique du paramètre
-
     Coordinates:
       type: object
-      required:
-        - longitude
-        - latitude
+      required: [longitude, latitude]
       properties:
         longitude:
           type: number
           format: double
-          description: Longitude en degrés
+          minimum: -180
+          maximum: 180
         latitude:
           type: number
           format: double
-          description: Latitude en degrés
-
+          minimum: -90
+          maximum: 90
+    RouteCoordinate:
+      type: array
+      description: Position dans l'ordre [longitude, latitude]
+      prefixItems:
+        - type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        - type: number
+          format: double
+          minimum: -90
+          maximum: 90
+      minItems: 2
+      maxItems: 2
+      examples:
+        - [-15.42, 28.13]
     Entity:
       type: object
-      required:
-        - id
-        - entity_type
-        - revision
-        - coordinates
-        - rotation
-        - extra
+      required: [id, entity_type, revision, coordinates, rotation, extra]
       properties:
         id:
           type: string
           description: Identifiant stable de l'entité
-          examples:
-            - ship_001
-            - cetacean_001
+          examples: [ship_001, cetacean_001]
         entity_type:
           type: string
-          enum:
-            - ship
-            - cetacean
+          enum: [ship, cetacean]
         revision:
           type: integer
           format: int64
           minimum: 0
-          description: Version de l'entité
         coordinates:
           $ref: "#/components/schemas/Coordinates"
         rotation:
           type: number
           format: double
-          description: |
-            Azimut en degrés. 0 correspond au nord et 90 à l'est.
+          description: Azimut en degrés ; 0 nord, 90 est
         extra:
           type: object
-          description: Attributs complémentaires propres à l'entité
           additionalProperties: true
+          description: Attributs complémentaires propres à l'entité
           examples:
-            - speed: 12
-              length: 100
-              width: 20
-              draft: 5
-            - speed: 2
-              depth: 10
-              species: Cachalot
-              alive: true
-
+            - {speed: 12, length: 100, width: 20, draft: 5}
+            - {speed: 2, depth: 10, species: Cachalot, alive: true}
     Route:
       type: object
-      required:
-        - id
-        - waypoints
+      required: [id, name, coordinates]
       properties:
         id:
           type: string
-          description: Identifiant stable de la route
-          examples:
-            - route_001
-        waypoints:
+          examples: [route_A]
+        name:
+          type: string
+          examples: [Route A]
+        coordinates:
           type: array
-          description: Points géographiques constituant la route
+          description: Liste ordonnée de paires [longitude, latitude]
           items:
-            $ref: "#/components/schemas/Coordinates"
-
+            $ref: "#/components/schemas/RouteCoordinate"
+          minItems: 2
+      example:
+        id: route_A
+        name: Route A
+        coordinates:
+          - [-15.42, 28.13]
+          - [-15.50, 28.20]
     SnapshotMessage:
       type: object
-      required:
-        - type
-        - simulation_time
-        - state
-        - entities
-        - routes
+      required: [type, simulation_time, state, entities, routes]
       properties:
         type:
           type: string
@@ -389,13 +315,32 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Route"
-
+      example:
+        type: snapshot
+        simulation_time: 0
+        state: ready
+        entities:
+          - id: ship_001
+            entity_type: ship
+            revision: 1
+            coordinates: {longitude: -15.42, latitude: 28.13}
+            rotation: 120
+            extra: {speed: 15}
+          - id: cetacean_001
+            entity_type: cetacean
+            revision: 1
+            coordinates: {longitude: -15.40, latitude: 28.15}
+            rotation: 90
+            extra: {species: dolphin}
+        routes:
+          - id: route_A
+            name: Route A
+            coordinates:
+              - [-15.42, 28.13]
+              - [-15.50, 28.20]
     EntityUpdatesMessage:
       type: object
-      required:
-        - type
-        - simulation_time
-        - entities
+      required: [type, simulation_time, entities]
       properties:
         type:
           type: string
@@ -405,16 +350,21 @@ components:
           format: double
         entities:
           type: array
-          description: Entités ayant changé depuis la dernière transmission
           items:
             $ref: "#/components/schemas/Entity"
-
+      example:
+        type: entity_updates
+        simulation_time: 1.2
+        entities:
+          - id: ship_001
+            entity_type: ship
+            revision: 13
+            coordinates: {longitude: -15.40, latitude: 28.14}
+            rotation: 125
+            extra: {speed: 14.5}
     SimulationStatusMessage:
       type: object
-      required:
-        - type
-        - simulation_time
-        - state
+      required: [type, simulation_time, state]
       properties:
         type:
           type: string
@@ -424,9 +374,44 @@ components:
           format: double
         state:
           $ref: "#/components/schemas/SimulationState"
-
+      example:
+        type: simulation_status
+        simulation_time: 1.2
+        state: running
+    CollisionMessage:
+      type: object
+      description: Évolution prévue ; non incluse dans les messages WebSocket courants.
+      required: [type, id, coordinates, extra]
+      properties:
+        type:
+          type: string
+          const: collision
+        id:
+          type: string
+        coordinates:
+          $ref: "#/components/schemas/Coordinates"
+        extra:
+          type: object
+          required: [ship_id, cetace_id, fatal]
+          properties:
+            ship_id: {type: string}
+            cetace_id: {type: string}
+            fatal: {type: boolean}
+          additionalProperties: true
+    EntityDeleteMessage:
+      type: object
+      description: Évolution prévue pour signaler la disparition d'une entité.
+      required: [type, id, entity_type]
+      properties:
+        type:
+          type: string
+          const: entity_delete
+        id:
+          type: string
+        entity_type:
+          type: string
+          enum: [ship, cetacean]
   responses:
-
     Conflict:
       description: Commande incompatible avec l'état courant du moteur
       content:
@@ -435,7 +420,13 @@ components:
             $ref: "#/components/schemas/CommandResponse"
           example:
             success: false
-            message: démarrage impossible depuis l'état "running"
-
+            message: démarrage impossible depuis l'état running
     InternalServerError:
       description: Erreur interne du serveur
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/CommandResponse"
+          example:
+            success: false
+            message: erreur interne du serveur

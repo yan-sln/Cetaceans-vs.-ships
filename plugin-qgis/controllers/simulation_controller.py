@@ -10,6 +10,7 @@ from qgis.PyQt.QtCore import QObject, QTimer
 from ..services.entity_updater import EntityUpdater
 from ..services.http_client import HttpClient
 from ..services.server_manager import ServerManager
+from ..services.websocket_client import WebSocketClient
 
 
 class SimulationController(QObject):
@@ -32,7 +33,18 @@ class SimulationController(QObject):
         self.api_ready = False
         self.health_request_pending = False
 
-        # Réception des événements WebSocket à venir.
+        # Communication WebSocket.
+        self.websocket_client = WebSocketClient(self)
+
+        self.websocket_client.connected.connect(self.handle_websocket_connected)
+
+        self.websocket_client.disconnected.connect(self.handle_websocket_disconnected)
+
+        self.websocket_client.messageReceived.connect(self.handle_websocket_message)
+
+        self.websocket_client.errorOccurred.connect(self.log_websocket_error)
+
+        # Réception des événements WebSocket.
         self.entity_updater = EntityUpdater()
 
         # Signaux du processus Go.
@@ -107,6 +119,9 @@ class SimulationController(QObject):
     def handle_server_finished(self, exit_code, exit_status):
         self.health_timer.stop()
 
+        self.websocket_client.disconnect_from_server()
+        self.refresh_timer.stop()
+
         self.server_started = False
         self.api_ready = False
         self.health_request_pending = False
@@ -143,6 +158,12 @@ class SimulationController(QObject):
             self.dock.setApiReady(True)
 
             self.log_info("API Go disponible")
+
+        if (
+            not self.websocket_client.is_connected
+            and not self.websocket_client.is_connecting
+        ):
+            self.websocket_client.connect_to_server()
 
         state = data.get("simulation_state", "ready")
         simulation_time = data.get("simulation_time", 0)
@@ -301,6 +322,7 @@ class SimulationController(QObject):
 
     def shutdown(self):
         self.health_timer.stop()
+        self.websocket_client.disconnect_from_server()
         self.refresh_timer.stop()
 
         self.server_manager.stop()
@@ -368,3 +390,45 @@ class SimulationController(QObject):
 
         canvas.setExtent(extent)
         canvas.refresh()
+
+    def handle_websocket_connected(self):
+        QgsMessageLog.logMessage(
+            "Connexion WebSocket établie", "Cetaceans vs Ships", Qgis.Info
+        )
+
+        # Le snapshot initial va arriver automatiquement.
+        # On démarre le rafraîchissement QGIS.
+        self.refresh_timer.start()
+
+    def handle_websocket_disconnected(self):
+        QgsMessageLog.logMessage(
+            "Connexion WebSocket interrompue", "Cetaceans vs Ships", Qgis.Warning
+        )
+
+    def handle_websocket_message(self, message):
+        """
+        Réception des messages du serveur Go.
+        """
+        message_type = message.get("type")
+
+        if message_type == "snapshot":
+            self.handle_message(message)
+
+        elif message_type == "entity_updates":
+            self.handle_message(message)
+
+        elif message_type == "simulation_status":
+            state = message.get("state")
+            simulation_time = message.get("simulation_time")
+
+            self.update_simulation_state(state, simulation_time)
+
+        else:
+            QgsMessageLog.logMessage(
+                f"Type WebSocket inconnu : {message_type}",
+                "Cetaceans vs Ships",
+                Qgis.Warning,
+            )
+
+    def log_websocket_error(self, message):
+        QgsMessageLog.logMessage(message, "Cetaceans vs Ships", Qgis.Warning)
