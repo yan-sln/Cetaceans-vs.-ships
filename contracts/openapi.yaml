@@ -1,0 +1,441 @@
+openapi: 3.1.0
+
+info:
+  title: Cetaceans vs Ships - Simulation API
+  version: 1.0.0
+  description: |
+    API de contrôle du moteur de simulation maritime.
+
+    Le serveur Go est responsable de la logique métier et de l'état
+    de la simulation. Le plugin QGIS utilise cette API pour contrôler
+    le moteur et modifier ses paramètres.
+
+    Les commandes et paramètres passent par HTTP REST.
+    Les positions, snapshots et changements d'état sont transmis
+    par une connexion WebSocket distincte.
+
+servers:
+  - url: http://127.0.0.1:8765
+    description: Serveur local de simulation
+
+tags:
+  - name: Health
+    description: Disponibilité du serveur et état courant
+  - name: Simulation
+    description: Commandes de contrôle de la simulation
+  - name: Parameters
+    description: Modification des paramètres
+  - name: Realtime
+    description: Flux temps réel WebSocket
+
+paths:
+
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Vérifier la disponibilité du serveur
+      operationId: getHealth
+      responses:
+        "200":
+          description: Serveur opérationnel
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: ready
+                simulation_state: ready
+                simulation_time: 0
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /simulation/start:
+    post:
+      tags:
+        - Simulation
+      summary: Démarrer la simulation
+      operationId: startSimulation
+      responses:
+        "200":
+          description: Simulation démarrée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              example:
+                success: true
+                message: Simulation démarrée
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /simulation/pause:
+    post:
+      tags:
+        - Simulation
+      summary: Mettre la simulation en pause
+      operationId: pauseSimulation
+      responses:
+        "200":
+          description: Simulation mise en pause
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              example:
+                success: true
+                message: Simulation mise en pause
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /simulation/resume:
+    post:
+      tags:
+        - Simulation
+      summary: Reprendre une simulation en pause
+      operationId: resumeSimulation
+      responses:
+        "200":
+          description: Simulation reprise
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              example:
+                success: true
+                message: Simulation reprise
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /simulation/restart:
+    post:
+      tags:
+        - Simulation
+      summary: Réinitialiser la simulation
+      description: |
+        Recrée le monde et le moteur de simulation à partir de la
+        configuration initiale du serveur.
+
+        Le temps simulé est remis à zéro. Un nouveau snapshot est
+        publié sur le WebSocket.
+      operationId: restartSimulation
+      responses:
+        "200":
+          description: Simulation réinitialisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              example:
+                success: true
+                message: Simulation réinitialisée
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /simulation/parameters/{name}:
+    put:
+      tags:
+        - Parameters
+      summary: Modifier un paramètre de simulation
+      description: |
+        Modifie individuellement un paramètre du moteur.
+
+        Le paramètre actuellement pris en charge est ship_speed.
+        Sa valeur est exprimée dans l'unité utilisée par le moteur
+        Go pour la vitesse des navires.
+
+        Le serveur confirme la modification ou retourne une erreur.
+      operationId: setSimulationParameter
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Nom du paramètre à modifier
+          schema:
+            type: string
+            enum:
+              - ship_speed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ParameterRequest"
+            example:
+              value: 12
+      responses:
+        "200":
+          description: Paramètre modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              example:
+                success: true
+                message: Paramètre modifié
+        "400":
+          description: Paramètre invalide ou non pris en charge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              example:
+                success: false
+                message: ship_speed doit être un nombre positif ou nul
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /ws:
+    get:
+      tags:
+        - Realtime
+      summary: Connexion au flux temps réel
+      description: |
+        Cette route permet d'établir une connexion WebSocket.
+
+        Le serveur envoie immédiatement un snapshot complet lors
+        de la connexion, puis transmet les messages correspondant
+        aux changements de la simulation.
+
+        Types de messages actuellement implémentés :
+
+        - snapshot : état complet des entités et des routes.
+        - entity_updates : liste des entités modifiées.
+        - simulation_status : état et temps courant de la simulation.
+
+        Les messages sont des objets JSON.
+
+        Cette route utilise une mise à niveau HTTP vers WebSocket.
+        La description du protocole WebSocket est complétée par
+        l'extension x-websocket ci-dessous.
+      operationId: connectSimulationWebSocket
+      x-websocket:
+        url: ws://127.0.0.1:8765/ws
+        direction: server-to-client
+        messages:
+          - $ref: "#/components/schemas/SnapshotMessage"
+          - $ref: "#/components/schemas/EntityUpdatesMessage"
+          - $ref: "#/components/schemas/SimulationStatusMessage"
+      responses:
+        "101":
+          description: Connexion WebSocket établie
+        "400":
+          description: Échec de la négociation WebSocket
+
+components:
+
+  schemas:
+
+    SimulationState:
+      type: string
+      description: État du moteur de simulation
+      enum:
+        - ready
+        - running
+        - paused
+        - stopped
+        - finished
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - simulation_state
+        - simulation_time
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+          description: Disponibilité du serveur
+        simulation_state:
+          $ref: "#/components/schemas/SimulationState"
+        simulation_time:
+          type: number
+          format: double
+          description: Temps simulé écoulé
+
+    CommandResponse:
+      type: object
+      required:
+        - success
+        - message
+      properties:
+        success:
+          type: boolean
+          description: Indique si la commande a été exécutée
+        message:
+          type: string
+          description: Résultat ou motif de l'échec
+
+    ParameterRequest:
+      type: object
+      required:
+        - value
+      properties:
+        value:
+          type: number
+          description: Valeur numérique du paramètre
+
+    Coordinates:
+      type: object
+      required:
+        - longitude
+        - latitude
+      properties:
+        longitude:
+          type: number
+          format: double
+          description: Longitude en degrés
+        latitude:
+          type: number
+          format: double
+          description: Latitude en degrés
+
+    Entity:
+      type: object
+      required:
+        - id
+        - entity_type
+        - revision
+        - coordinates
+        - rotation
+        - extra
+      properties:
+        id:
+          type: string
+          description: Identifiant stable de l'entité
+          examples:
+            - ship_001
+            - cetacean_001
+        entity_type:
+          type: string
+          enum:
+            - ship
+            - cetacean
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Version de l'entité
+        coordinates:
+          $ref: "#/components/schemas/Coordinates"
+        rotation:
+          type: number
+          format: double
+          description: |
+            Azimut en degrés. 0 correspond au nord et 90 à l'est.
+        extra:
+          type: object
+          description: Attributs complémentaires propres à l'entité
+          additionalProperties: true
+          examples:
+            - speed: 12
+              length: 100
+              width: 20
+              draft: 5
+            - speed: 2
+              depth: 10
+              species: Cachalot
+              alive: true
+
+    Route:
+      type: object
+      required:
+        - id
+        - waypoints
+      properties:
+        id:
+          type: string
+          description: Identifiant stable de la route
+          examples:
+            - route_001
+        waypoints:
+          type: array
+          description: Points géographiques constituant la route
+          items:
+            $ref: "#/components/schemas/Coordinates"
+
+    SnapshotMessage:
+      type: object
+      required:
+        - type
+        - simulation_time
+        - state
+        - entities
+        - routes
+      properties:
+        type:
+          type: string
+          const: snapshot
+        simulation_time:
+          type: number
+          format: double
+        state:
+          $ref: "#/components/schemas/SimulationState"
+        entities:
+          type: array
+          items:
+            $ref: "#/components/schemas/Entity"
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Route"
+
+    EntityUpdatesMessage:
+      type: object
+      required:
+        - type
+        - simulation_time
+        - entities
+      properties:
+        type:
+          type: string
+          const: entity_updates
+        simulation_time:
+          type: number
+          format: double
+        entities:
+          type: array
+          description: Entités ayant changé depuis la dernière transmission
+          items:
+            $ref: "#/components/schemas/Entity"
+
+    SimulationStatusMessage:
+      type: object
+      required:
+        - type
+        - simulation_time
+        - state
+      properties:
+        type:
+          type: string
+          const: simulation_status
+        simulation_time:
+          type: number
+          format: double
+        state:
+          $ref: "#/components/schemas/SimulationState"
+
+  responses:
+
+    Conflict:
+      description: Commande incompatible avec l'état courant du moteur
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/CommandResponse"
+          example:
+            success: false
+            message: démarrage impossible depuis l'état "running"
+
+    InternalServerError:
+      description: Erreur interne du serveur
