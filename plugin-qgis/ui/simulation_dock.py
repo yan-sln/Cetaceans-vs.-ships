@@ -30,7 +30,10 @@ class SimulationDock(QDockWidget):
         self.status_label = QLabel("Plugin chargé")
         self.simulation_status_label = QLabel("Serveur non démarré")
 
-        # Serveur
+        # -------------------------------------------------
+        # SERVEUR
+        # -------------------------------------------------
+
         self.server_group = QGroupBox("Serveur")
         server_layout = QVBoxLayout(self.server_group)
 
@@ -39,10 +42,12 @@ class SimulationDock(QDockWidget):
 
         server_layout.addWidget(self.server_button)
 
-        # Simulation
+        # -------------------------------------------------
+        # SIMULATION
+        # -------------------------------------------------
+
         self.controls_group = QGroupBox("Simulation")
         controls_layout = QVBoxLayout(self.controls_group)
-        self.controls_group.setEnabled(False)
 
         self.start_button = QPushButton("Démarrer")
         self.pause_button = QPushButton("Pause")
@@ -59,7 +64,12 @@ class SimulationDock(QDockWidget):
         self.resume_button.clicked.connect(self.resumeRequested.emit)
         self.restart_button.clicked.connect(self.restartRequested.emit)
 
-        # Couches
+        self.controls_group.setEnabled(False)
+
+        # -------------------------------------------------
+        # COUCHES
+        # -------------------------------------------------
+
         self.layers_group = QGroupBox("Couches QGIS")
         self.layers_layout = QVBoxLayout(self.layers_group)
 
@@ -74,6 +84,10 @@ class SimulationDock(QDockWidget):
             label = QLabel(f"{layer_name} : non initialisée")
             self.layer_labels[layer_name] = label
             self.layers_layout.addWidget(label)
+
+        # -------------------------------------------------
+        # ASSEMBLAGE
+        # -------------------------------------------------
 
         self.layout.addWidget(self.title_label)
         self.layout.addWidget(self.status_label)
@@ -101,14 +115,24 @@ class SimulationDock(QDockWidget):
         self.simulation_status_label.setText(status)
 
     def updateSimulationState(self, state, message):
-        """Actualise le statut et les commandes disponibles."""
+        """Actualise les commandes selon l'état Go."""
 
         self.simulation_status_label.setText(message)
 
         self.start_button.setEnabled(state == "ready")
         self.pause_button.setEnabled(state == "running")
         self.resume_button.setEnabled(state == "paused")
-        self.restart_button.setEnabled(state in ("ready", "running", "paused"))
+
+        self.restart_button.setEnabled(
+            state
+            in (
+                "ready",
+                "running",
+                "paused",
+                "stopped",
+                "finished",
+            )
+        )
 
     def setServerStarted(self, started):
         self.server_button.setEnabled(not started)
@@ -117,10 +141,15 @@ class SimulationDock(QDockWidget):
             self.server_button.setText("Serveur démarré")
         else:
             self.server_button.setText("Démarrer le serveur")
-
-        # Les commandes restent désactivées tant que l'API
-        # n'a pas confirmé qu'elle est prête.
-        self.controls_group.setEnabled(False)
+            self.controls_group.setEnabled(False)
 
     def setApiReady(self, ready):
+        """Active les commandes uniquement si l'API répond."""
+
         self.controls_group.setEnabled(ready)
+
+        if not ready:
+            self.start_button.setEnabled(False)
+            self.pause_button.setEnabled(False)
+            self.resume_button.setEnabled(False)
+            self.restart_button.setEnabled(False)

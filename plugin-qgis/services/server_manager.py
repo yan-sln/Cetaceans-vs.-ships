@@ -9,7 +9,6 @@ class ServerManager(QObject):
     processStarted = pyqtSignal()
     processFinished = pyqtSignal(int, QProcess.ExitStatus)
     statusChanged = pyqtSignal(str)
-    outputReceived = pyqtSignal(str)
 
     standardOutputReceived = pyqtSignal(str)
     standardErrorReceived = pyqtSignal(str)
@@ -20,10 +19,11 @@ class ServerManager(QObject):
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
 
-        # Arborescence actuelle :
+        # Arborescence :
         # projet/
         # ├── plugin-qgis/
         # └── server/
+
         project_dir = Path(__file__).resolve().parents[2]
         self.server_dir = project_dir / "server"
         self.main_file = self.server_dir / "cmd" / "simulation" / "main.go"
@@ -31,6 +31,7 @@ class ServerManager(QObject):
         self.process.started.connect(self._on_started)
         self.process.finished.connect(self._on_finished)
         self.process.errorOccurred.connect(self._on_error)
+
         self.process.readyReadStandardOutput.connect(self._read_stdout)
         self.process.readyReadStandardError.connect(self._read_stderr)
 
@@ -54,7 +55,7 @@ class ServerManager(QObject):
         self.process.setArguments(
             [
                 "run",
-                "./cmd/simulation/main.go",
+                "./cmd/simulation",
             ]
         )
 
@@ -72,17 +73,20 @@ class ServerManager(QObject):
         self.statusChanged.emit("Arrêt du processus Go...")
         self.process.terminate()
 
-        # Si Go ne s'arrête pas proprement, on force l'arrêt.
         QTimer.singleShot(3000, self._kill_if_running)
 
     def is_running(self):
-        return self.process.state() == QProcess.Running
+        return self.process.state() == QProcess.ProcessState.Running
 
     def _on_started(self):
         self.statusChanged.emit("Processus Go démarré - API en attente")
         self.processStarted.emit()
 
     def _on_finished(self, exit_code, exit_status):
+        # Récupère les dernières sorties avant de terminer.
+        self._read_stdout()
+        self._read_stderr()
+
         self.statusChanged.emit(f"Processus Go arrêté (code {exit_code})")
         self.processFinished.emit(exit_code, exit_status)
 
