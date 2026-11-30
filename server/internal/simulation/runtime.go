@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"sync"
 	"time"
 
@@ -100,7 +101,7 @@ type StatisticsDTO struct {
 // Message WebSocket : snapshot, entity_updates, simulation_status ou collision.
 type Message struct {
 	Type           string         `json:"type"`
-	SimulationTime float64        `json:"simulation_time,omitempty"`
+	SimulationTime float64        `json:"simulation_time"` // toujours présent, même à 0
 	State          State          `json:"state,omitempty"`
 	Entities       []EntityDTO    `json:"entities,omitempty"`
 	Routes         []RouteDTO     `json:"routes,omitempty"`
@@ -133,6 +134,7 @@ type Runtime struct {
 	last       map[string]entityKey
 	revisions  map[string]int64
 	sentEvents int
+	runID      string // préfixe des identifiants de collision, nouveau à chaque monde
 }
 
 // NewRuntime crée le premier monde et lance les goroutines des agents, qui
@@ -173,6 +175,10 @@ func (r *Runtime) install(world *World, sim *SimulationMA) {
 	r.last = make(map[string]entityKey)
 	r.revisions = make(map[string]int64)
 	r.sentEvents = 0
+	// Le plugin garde les collisions déjà affichées et ignore un identifiant
+	// connu : il faut des identifiants uniques après un Restart ou un
+	// redémarrage du serveur.
+	r.runID = strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
 // Updates : les messages à envoyer aux clients WebSocket.
@@ -389,7 +395,7 @@ func (r *Runtime) newCollisionsLocked() []Message {
 		r.sentEvents++
 		lon, lat := env.ToLonLat(ev.Pos)
 		out = append(out, Message{Type: "collision", SimulationTime: ev.Time, Event: &CollisionDTO{
-			ID:             fmt.Sprintf("collision_%03d", r.sentEvents),
+			ID:             fmt.Sprintf("collision_%s_%03d", r.runID, r.sentEvents),
 			ShipID:         ShipEntityID(ev.BoatID),
 			CetaceanID:     CetaceanEntityID(ev.WhaleID),
 			SimulationTime: ev.Time,
