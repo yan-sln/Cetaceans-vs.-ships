@@ -460,6 +460,12 @@ class LayerManager:
 
         entities = snapshot.get("entities", [])
 
+        # Les routes sont statiques : elles sont chargées depuis le snapshot
+        # initial si elles ne sont pas déjà présentes dans la couche.
+        routes = snapshot.get("routes", [])
+        if routes:
+            self.loadRoutes(routes)
+
         expected_ids = {
             "ships": set(),
             "cetaceans": set(),
