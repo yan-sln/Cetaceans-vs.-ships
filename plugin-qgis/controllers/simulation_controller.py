@@ -269,11 +269,14 @@ class SimulationController(QObject):
         if not self.entity_updater.has_pending_updates():
             return
 
-        batch = self.entity_updater.take_pending_batch()
+        batch = self.entity_updater.get_pending_batch()
 
         try:
             self.layer_manager.applyBatch(batch)
+            # Les données ne sont appliquées qu'après une application réussie.
+            self.entity_updater.acknowledge_batch()
         except Exception as error:
+            # Le lot reste en attente et sera retenté au prochain tick.
             self.log_error(f"Erreur de mise à jour des couches : {error}")
 
     # ---------------------------------------------------------
@@ -414,7 +417,7 @@ class SimulationController(QObject):
         if message_type == "snapshot":
             self.handle_message(message)
 
-        elif message_type == "entity_updates":
+        elif message_type in ("entity_updates", "entity_delete", "collision"):
             self.handle_message(message)
 
         elif message_type == "simulation_status":
