@@ -1,0 +1,891 @@
+{
+ "type": "FeatureCollection",
+ "name": "zones_reglementees_canaries",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:OGC:1.3:CRS84"
+  }
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Zone à éviter de Lanzarote",
+    "type": "zone_a_eviter",
+    "statut": "en_vigueur",
+    "source": "OMI, résolution MEPC.134(53) (2005), Zone maritime particulièrement vulnérable des Canaries, annexe 2, section B (zones à éviter)",
+    "regles": [
+     {
+      "types": [
+       "petrolier"
+      ],
+      "interdit": true,
+      "sauf_escale": true
+     }
+    ],
+    "note": "Navires visés : pétroliers, et navires de plus de 500 de jauge brute transportant des hydrocarbures ou des marchandises dangereuses en vrac. Motif : réserve de biosphère."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -13.65,
+       29.116666666666667
+      ],
+      [
+       -13.25,
+       29.116666666666667
+      ],
+      [
+       -13.25,
+       29.5
+      ],
+      [
+       -13.65,
+       29.5
+      ],
+      [
+       -13.65,
+       29.116666666666667
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Zone à éviter de Tenerife",
+    "type": "zone_a_eviter",
+    "statut": "en_vigueur",
+    "source": "OMI, résolution MEPC.134(53) (2005), Zone maritime particulièrement vulnérable des Canaries, annexe 2, section B (zones à éviter)",
+    "regles": [
+     {
+      "types": [
+       "petrolier"
+      ],
+      "interdit": true,
+      "sauf_escale": true
+     }
+    ],
+    "note": "Navires visés : pétroliers, et navires de plus de 500 de jauge brute transportant des hydrocarbures ou des marchandises dangereuses en vrac. Motif : zone de reproduction des cétacés. Limite est = côte sud-ouest de Tenerife ; tracé : méridien 16°42' W (Punta Rasca), les cellules de terre étant exclues d'office."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -17.366666666666667,
+       28.0
+      ],
+      [
+       -16.7,
+       28.0
+      ],
+      [
+       -16.7,
+       28.35
+      ],
+      [
+       -17.366666666666667,
+       28.35
+      ],
+      [
+       -17.366666666666667,
+       28.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Zone à éviter de Gran Canaria",
+    "type": "zone_a_eviter",
+    "statut": "en_vigueur",
+    "source": "OMI, résolution MEPC.134(53) (2005), Zone maritime particulièrement vulnérable des Canaries, annexe 2, section B (zones à éviter)",
+    "regles": [
+     {
+      "types": [
+       "petrolier"
+      ],
+      "interdit": true,
+      "sauf_escale": true
+     }
+    ],
+    "note": "Navires visés : pétroliers, et navires de plus de 500 de jauge brute transportant des hydrocarbures ou des marchandises dangereuses en vrac. Motif : zone de reproduction des cétacés. Limite est = côte ouest de Gran Canaria ; tracé : méridien 15°37' W."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -16.0,
+       27.733333333333334
+      ],
+      [
+       -15.62,
+       27.733333333333334
+      ],
+      [
+       -15.62,
+       28.0
+      ],
+      [
+       -16.0,
+       28.0
+      ],
+      [
+       -16.0,
+       27.733333333333334
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Zone à éviter de La Palma",
+    "type": "zone_a_eviter",
+    "statut": "en_vigueur",
+    "source": "OMI, résolution MEPC.134(53) (2005), Zone maritime particulièrement vulnérable des Canaries, annexe 2, section B (zones à éviter)",
+    "regles": [
+     {
+      "types": [
+       "petrolier"
+      ],
+      "interdit": true,
+      "sauf_escale": true
+     }
+    ],
+    "note": "Navires visés : pétroliers, et navires de plus de 500 de jauge brute transportant des hydrocarbures ou des marchandises dangereuses en vrac. Motif : réserve de biosphère."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -18.0,
+       28.283333333333335
+      ],
+      [
+       -17.583333333333332,
+       28.283333333333335
+      ],
+      [
+       -17.583333333333332,
+       29.0
+      ],
+      [
+       -18.0,
+       29.0
+      ],
+      [
+       -18.0,
+       28.283333333333335
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Zone à éviter d'El Hierro",
+    "type": "zone_a_eviter",
+    "statut": "en_vigueur",
+    "source": "OMI, résolution MEPC.134(53) (2005), Zone maritime particulièrement vulnérable des Canaries, annexe 2, section B (zones à éviter)",
+    "regles": [
+     {
+      "types": [
+       "petrolier"
+      ],
+      "interdit": true,
+      "sauf_escale": true
+     }
+    ],
+    "note": "Navires visés : pétroliers, et navires de plus de 500 de jauge brute transportant des hydrocarbures ou des marchandises dangereuses en vrac. Motif : réserve de biosphère. Tracé : au sud, la limite de la zone vulnérable (points L–M–N) coupée par les deux méridiens."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -18.35,
+       28.0
+      ],
+      [
+       -17.7,
+       28.0
+      ],
+      [
+       -17.7,
+       27.525177
+      ],
+      [
+       -17.966667,
+       27.383333
+      ],
+      [
+       -18.35,
+       27.567901
+      ],
+      [
+       -18.35,
+       28.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Zone maritime particulièrement vulnérable des Canaries",
+    "type": "zmpv",
+    "statut": "scenario",
+    "source": "OMI, résolution MEPC.134(53), annexe 1, § 1.8 (points A à N)",
+    "regles": [],
+    "note": "Aucune limite de vitesse en vigueur. Sert au scénario « vitesse réduite » : l'option -limite-zmpv N y plafonne tous les navires à N nœuds."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -18.216667,
+       28.933333
+      ],
+      [
+       -17.783333,
+       29.066667
+      ],
+      [
+       -16.066667,
+       28.8
+      ],
+      [
+       -15.316667,
+       28.366667
+      ],
+      [
+       -14.6,
+       28.316667
+      ],
+      [
+       -13.65,
+       29.616667
+      ],
+      [
+       -13.316667,
+       29.616667
+      ],
+      [
+       -13.1,
+       29.283333
+      ],
+      [
+       -13.8,
+       27.95
+      ],
+      [
+       -15.583333,
+       27.533333
+      ],
+      [
+       -16.75,
+       27.8
+      ],
+      [
+       -17.183333,
+       27.8
+      ],
+      [
+       -17.966667,
+       27.383333
+      ],
+      [
+       -18.416667,
+       27.6
+      ],
+      [
+       -18.216667,
+       28.933333
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Réserve marine de La Restinga – Mar de las Calmas",
+    "type": "reserve_marine",
+    "statut": "en_vigueur",
+    "source": "Orden de 24 de enero de 1996, BOE-A-1996-2391 (art. 1, 2 et 4)",
+    "regles": [],
+    "note": "Pêche limitée aux arts traditionnels des pêcheurs recensés ; navigation libre."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -17.9765,
+       27.638
+      ],
+      [
+       -17.981667,
+       27.61
+      ],
+      [
+       -18.037333,
+       27.6725
+      ],
+      [
+       -18.030167,
+       27.678833
+      ],
+      [
+       -17.9765,
+       27.638
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Réserve intégrale de La Restinga (Roque de Naos – La Herradura)",
+    "type": "reserve_integrale",
+    "statut": "en_vigueur",
+    "source": "Orden de 24 de enero de 1996, BOE-A-1996-2391 (art. 1, 2 et 4)",
+    "regles": [
+     {
+      "types": [
+       "peche",
+       "petit"
+      ],
+      "peche_interdite": true
+     }
+    ],
+    "note": "Toute pêche (sauf thonidés), extraction et plongée interdites ; navigation libre."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -17.989333,
+       27.638667
+      ],
+      [
+       -18.0,
+       27.63
+      ],
+      [
+       -18.009667,
+       27.640833
+      ],
+      [
+       -18.003333,
+       27.6475
+      ],
+      [
+       -17.989333,
+       27.638667
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Réserve marine de La Palma",
+    "type": "reserve_marine",
+    "statut": "en_vigueur",
+    "source": "Orden ARM/2094/2010, BOE-A-2010-12323 (art. 1, 2, 4.2.c et 6)",
+    "regles": [],
+    "note": "Entre les parallèles 28°34,172' N et 28°28,337' N, de la côte à l'isobathe 1000 m (tracée d'après les isobathes EMODnet 2022). Mouillage interdit (non modélisé)."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -17.92945,
+       28.472283
+      ],
+      [
+       -17.93166,
+       28.476173
+      ],
+      [
+       -17.93442,
+       28.480063
+      ],
+      [
+       -17.93741,
+       28.483953
+      ],
+      [
+       -17.93938,
+       28.487843
+      ],
+      [
+       -17.9407,
+       28.491733
+      ],
+      [
+       -17.9438,
+       28.495623
+      ],
+      [
+       -17.94496,
+       28.499513
+      ],
+      [
+       -17.94867,
+       28.503403
+      ],
+      [
+       -17.94977,
+       28.507293
+      ],
+      [
+       -17.9533,
+       28.511183
+      ],
+      [
+       -17.95391,
+       28.515073
+      ],
+      [
+       -17.95698,
+       28.518963
+      ],
+      [
+       -17.96062,
+       28.522853
+      ],
+      [
+       -17.96222,
+       28.526743
+      ],
+      [
+       -17.96664,
+       28.530633
+      ],
+      [
+       -17.97032,
+       28.534523
+      ],
+      [
+       -17.97254,
+       28.538413
+      ],
+      [
+       -17.97504,
+       28.542303
+      ],
+      [
+       -17.98028,
+       28.546193
+      ],
+      [
+       -17.98282,
+       28.550083
+      ],
+      [
+       -17.98918,
+       28.553973
+      ],
+      [
+       -17.9913,
+       28.557863
+      ],
+      [
+       -17.99806,
+       28.561753
+      ],
+      [
+       -17.99897,
+       28.565643
+      ],
+      [
+       -18.0046,
+       28.569533
+      ],
+      [
+       -17.85,
+       28.569533333333332
+      ],
+      [
+       -17.85,
+       28.472283333333333
+      ],
+      [
+       -17.92945,
+       28.472283
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Réserve intégrale de La Palma",
+    "type": "reserve_integrale",
+    "statut": "en_vigueur",
+    "source": "Orden ARM/2094/2010, BOE-A-2010-12323 (art. 1, 2, 4.2.c et 6)",
+    "regles": [
+     {
+      "vitesse_max_kn": 10
+     },
+     {
+      "types": [
+       "peche",
+       "petit"
+      ],
+      "peche_interdite": true
+     }
+    ],
+    "note": "Entre les parallèles 28°32,936' N et 28°30,406' N, de la côte à l'isobathe 500 m (EMODnet 2022). « Vitesse inférieure à dix nœuds » (art. 4.2.c)."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -17.90736,
+       28.506767
+      ],
+      [
+       -17.91199,
+       28.5106
+      ],
+      [
+       -17.91806,
+       28.514433
+      ],
+      [
+       -17.9193,
+       28.518267
+      ],
+      [
+       -17.92051,
+       28.5221
+      ],
+      [
+       -17.92192,
+       28.525933
+      ],
+      [
+       -17.92441,
+       28.529767
+      ],
+      [
+       -17.92553,
+       28.5336
+      ],
+      [
+       -17.93008,
+       28.537433
+      ],
+      [
+       -17.93325,
+       28.541267
+      ],
+      [
+       -17.93613,
+       28.5451
+      ],
+      [
+       -17.9402,
+       28.548933
+      ],
+      [
+       -17.85,
+       28.548933333333334
+      ],
+      [
+       -17.85,
+       28.506766666666667
+      ],
+      [
+       -17.90736,
+       28.506767
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Réserve marine de La Graciosa et des îlots du nord de Lanzarote",
+    "type": "reserve_marine",
+    "statut": "en_vigueur",
+    "source": "Orden de 19 de mayo de 1995, BOE-A-1995-13433 (art. 1 à 3)",
+    "regles": [],
+    "note": "Pêche limitée aux pêcheurs recensés ; navigation libre."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -13.566666666666666,
+       29.2
+      ],
+      [
+       -13.283333333333333,
+       29.2
+      ],
+      [
+       -13.283333333333333,
+       29.45
+      ],
+      [
+       -13.566666666666666,
+       29.45
+      ],
+      [
+       -13.566666666666666,
+       29.2
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "nom": "Réserve intégrale du Roque del Este",
+    "type": "reserve_integrale",
+    "statut": "en_vigueur",
+    "source": "Orden de 19 de mayo de 1995, BOE-A-1995-13433 (art. 1 à 3)",
+    "regles": [
+     {
+      "types": [
+       "peche",
+       "petit"
+      ],
+      "peche_interdite": true
+     }
+    ],
+    "note": "Cercle d'un mille centré sur le Roque del Este (29°16'37\" N, 13°20'13\" W). Pêche et extraction interdites ; navigation libre."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -13.317867,
+       29.27694
+      ],
+      [
+       -13.31803,
+       29.279112
+      ],
+      [
+       -13.318517,
+       29.281246
+      ],
+      [
+       -13.319319,
+       29.283307
+      ],
+      [
+       -13.320422,
+       29.285258
+      ],
+      [
+       -13.321808,
+       29.287068
+      ],
+      [
+       -13.323453,
+       29.288704
+      ],
+      [
+       -13.325329,
+       29.290139
+      ],
+      [
+       -13.327404,
+       29.291348
+      ],
+      [
+       -13.329641,
+       29.29231
+      ],
+      [
+       -13.332004,
+       29.29301
+      ],
+      [
+       -13.33445,
+       29.293434
+      ],
+      [
+       -13.33694,
+       29.293577
+      ],
+      [
+       -13.33943,
+       29.293434
+      ],
+      [
+       -13.341876,
+       29.29301
+      ],
+      [
+       -13.344239,
+       29.29231
+      ],
+      [
+       -13.346476,
+       29.291348
+      ],
+      [
+       -13.348551,
+       29.290139
+      ],
+      [
+       -13.350427,
+       29.288704
+      ],
+      [
+       -13.352072,
+       29.287068
+      ],
+      [
+       -13.353458,
+       29.285258
+      ],
+      [
+       -13.354561,
+       29.283307
+      ],
+      [
+       -13.355363,
+       29.281246
+      ],
+      [
+       -13.35585,
+       29.279112
+      ],
+      [
+       -13.356013,
+       29.27694
+      ],
+      [
+       -13.35585,
+       29.274768
+      ],
+      [
+       -13.355363,
+       29.272634
+      ],
+      [
+       -13.354561,
+       29.270573
+      ],
+      [
+       -13.353458,
+       29.268622
+      ],
+      [
+       -13.352072,
+       29.266812
+      ],
+      [
+       -13.350427,
+       29.265176
+      ],
+      [
+       -13.348551,
+       29.263741
+      ],
+      [
+       -13.346476,
+       29.262532
+      ],
+      [
+       -13.344239,
+       29.26157
+      ],
+      [
+       -13.341876,
+       29.26087
+      ],
+      [
+       -13.33943,
+       29.260446
+      ],
+      [
+       -13.33694,
+       29.260303
+      ],
+      [
+       -13.33445,
+       29.260446
+      ],
+      [
+       -13.332004,
+       29.26087
+      ],
+      [
+       -13.329641,
+       29.26157
+      ],
+      [
+       -13.327404,
+       29.262532
+      ],
+      [
+       -13.325329,
+       29.263741
+      ],
+      [
+       -13.323453,
+       29.265176
+      ],
+      [
+       -13.321808,
+       29.266812
+      ],
+      [
+       -13.320422,
+       29.268622
+      ],
+      [
+       -13.319319,
+       29.270573
+      ],
+      [
+       -13.318517,
+       29.272634
+      ],
+      [
+       -13.31803,
+       29.274768
+      ],
+      [
+       -13.317867,
+       29.27694
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

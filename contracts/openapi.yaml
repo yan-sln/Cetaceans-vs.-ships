@@ -5,7 +5,7 @@ info:
   description: |
     API de contrôle du moteur de simulation maritime.
     Go porte la logique métier. Le plugin QGIS utilise REST pour les commandes
-    et WebSocket pour recevoir les snapshots, mises à jour et états.
+    et WebSocket pour recevoir les snapshots, mises à jour, états et collisions.
 servers:
   - url: http://127.0.0.1:8765
     description: Serveur local de simulation
@@ -93,8 +93,10 @@ paths:
       tags: [Simulation]
       summary: Réinitialiser la simulation
       description: |
-        Recrée le monde à partir de la configuration initiale.
-        Le temps simulé revient à zéro et un nouveau snapshot doit être publié.
+        Recrée le monde à partir de la configuration initiale (mêmes
+        paramètres, même graine). Le temps simulé revient à zéro et un nouveau
+        snapshot est publié. Le paramètre ship_speed est conservé.
+        Le chargement des données prend quelques secondes.
       operationId: restartSimulation
       responses:
         "200":
@@ -112,6 +114,11 @@ paths:
     put:
       tags: [Parameters]
       summary: Modifier un paramètre
+      description: |
+        ship_speed : vitesse maximale de tous les navires, partout, en nœuds
+        (nombre positif ou nul ; 0 = aucune limite). Elle s'ajoute aux limites
+        des zones réglementées : la plus stricte s'applique. Elle prend effet
+        au pas suivant et est conservée lors d'un redémarrage.
       operationId: setSimulationParameter
       parameters:
         - name: name
@@ -127,7 +134,7 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ParameterRequest"
-            example: {value: 12}
+            example: {value: 10}
       responses:
         "200":
           description: Paramètre modifié
@@ -143,7 +150,7 @@ paths:
                 $ref: "#/components/schemas/CommandResponse"
               example:
                 success: false
-                message: ship_speed doit être un nombre positif ou nul
+                message: "ship_speed doit être un nombre positif ou nul (nœuds ; 0 = aucune limite)"
         "500":
           $ref: "#/components/responses/InternalServerError"
   /ws:
@@ -153,10 +160,11 @@ paths:
       description: |
         Négociation HTTP Upgrade vers WebSocket. Les messages sont des objets
         JSON transmis dans des trames texte. Le serveur envoie un snapshot
-        complet à la connexion, puis les mises à jour et changements d'état.
-        Les types documentés comme implémentés sont snapshot, entity_updates
-        et simulation_status. Les messages collision, entity_update unitaire
-        et entity_delete restent des évolutions prévues.
+        complet à la connexion, puis les mises à jour, changements d'état et
+        collisions. Les types implémentés sont snapshot, entity_updates,
+        simulation_status (avec les indicateurs cumulés) et collision. Les
+        messages entity_update unitaire et entity_delete restent des
+        évolutions prévues.
       operationId: connectSimulationWebSocket
       x-websocket:
         url: ws://127.0.0.1:8765/ws
@@ -172,9 +180,12 @@ paths:
           - $ref: "#/components/schemas/SnapshotMessage"
           - $ref: "#/components/schemas/EntityUpdatesMessage"
           - $ref: "#/components/schemas/SimulationStatusMessage"
+          - $ref: "#/components/schemas/CollisionMessage"
         behavior:
           - Un snapshot complet est envoyé à chaque nouvelle connexion.
           - Les messages entity_updates contiennent les entités modifiées.
+          - Un message simulation_status est envoyé après chaque pas et chaque commande.
+          - Un message collision est envoyé pour chaque collision tirée ; il n'est pas coalescé.
           - Un redémarrage provoque la publication d'un nouveau snapshot.
           - Une reconnexion est suivie d'un snapshot de resynchronisation.
       responses:
@@ -200,7 +211,7 @@ components:
         simulation_time:
           type: number
           format: double
-          description: Temps simulé écoulé
+          description: Temps simulé écoulé (s)
     CommandResponse:
       type: object
       required: [success, message]
@@ -244,15 +255,17 @@ components:
       minItems: 2
       maxItems: 2
       examples:
-        - [-15.42, 28.13]
+        - [-16.72, 28.05]
     Entity:
       type: object
       required: [id, entity_type, revision, coordinates, rotation, extra]
       properties:
         id:
           type: string
-          description: Identifiant stable de l'entité
-          examples: [ship_001, cetacean_001]
+          description: |
+            Identifiant stable de l'entité : « ship_ » ou « cetacean_ »
+            suivi de l'identifiant de l'agent.
+          examples: [ship_passager_03, cetacean_cachalot_057]
         entity_type:
           type: string
           enum: [ship, cetacean]
@@ -269,32 +282,47 @@ components:
         extra:
           type: object
           additionalProperties: true
-          description: Attributs complémentaires propres à l'entité
+          description: |
+            Attributs complémentaires propres à l'entité.
+            Navire : speed (m/s), speed_kn, length (m), vessel_type
+            (passager, cargo, petrolier, peche, autre, petit, observation),
+            size_class (S, M, L, XL).
+            Cétacé : speed (m/s), species, size (longueur, m), alive,
+            state (état comportemental), fleeing (fuit le bruit).
           examples:
-            - {speed: 12, length: 100, width: 20, draft: 5}
-            - {speed: 2, depth: 10, species: Cachalot, alive: true}
+            - {speed: 10.3, speed_kn: 20, length: 140, vessel_type: passager, size_class: XL}
+            - {speed: 1.1, species: cachalot, size: 11.2, alive: true, state: alimentation, fleeing: false}
     Route:
       type: object
       required: [id, name, coordinates]
       properties:
         id:
           type: string
-          examples: [route_A]
+          examples: [passager_Los_Cristianos_San_Sebastian]
         name:
           type: string
-          examples: [Route A]
+          examples: [passager_Los_Cristianos_San_Sebastian]
+        vessel_type:
+          type: string
+          description: Type de navire qui emprunte la route
         coordinates:
           type: array
           description: Liste ordonnée de paires [longitude, latitude]
           items:
             $ref: "#/components/schemas/RouteCoordinate"
           minItems: 2
+        waypoints:
+          type: array
+          description: Mêmes points, sous forme d'objets Coordinates
+          items:
+            $ref: "#/components/schemas/Coordinates"
       example:
-        id: route_A
-        name: Route A
+        id: passager_Los_Cristianos_San_Sebastian
+        name: passager_Los_Cristianos_San_Sebastian
+        vessel_type: passager
         coordinates:
-          - [-15.42, 28.13]
-          - [-15.50, 28.20]
+          - [-16.72, 28.05]
+          - [-17.11, 28.09]
     SnapshotMessage:
       type: object
       required: [type, simulation_time, state, entities, routes]
@@ -320,24 +348,25 @@ components:
         simulation_time: 0
         state: ready
         entities:
-          - id: ship_001
+          - id: ship_passager_03
             entity_type: ship
             revision: 1
-            coordinates: {longitude: -15.42, latitude: 28.13}
-            rotation: 120
-            extra: {speed: 15}
-          - id: cetacean_001
+            coordinates: {longitude: -16.72, latitude: 28.05}
+            rotation: 280
+            extra: {speed: 10.3, speed_kn: 20, length: 140, vessel_type: passager, size_class: XL}
+          - id: cetacean_cachalot_057
             entity_type: cetacean
             revision: 1
-            coordinates: {longitude: -15.40, latitude: 28.15}
+            coordinates: {longitude: -16.90, latitude: 28.10}
             rotation: 90
-            extra: {species: dolphin}
+            extra: {speed: 1.1, species: cachalot, size: 11.2, alive: true, state: alimentation, fleeing: false}
         routes:
-          - id: route_A
-            name: Route A
+          - id: passager_Los_Cristianos_San_Sebastian
+            name: passager_Los_Cristianos_San_Sebastian
+            vessel_type: passager
             coordinates:
-              - [-15.42, 28.13]
-              - [-15.50, 28.20]
+              - [-16.72, 28.05]
+              - [-17.11, 28.09]
     EntityUpdatesMessage:
       type: object
       required: [type, simulation_time, entities]
@@ -354,14 +383,14 @@ components:
             $ref: "#/components/schemas/Entity"
       example:
         type: entity_updates
-        simulation_time: 1.2
+        simulation_time: 60
         entities:
-          - id: ship_001
+          - id: ship_passager_03
             entity_type: ship
-            revision: 13
-            coordinates: {longitude: -15.40, latitude: 28.14}
-            rotation: 125
-            extra: {speed: 14.5}
+            revision: 2
+            coordinates: {longitude: -16.73, latitude: 28.05}
+            rotation: 281
+            extra: {speed: 10.3, speed_kn: 20, length: 140, vessel_type: passager, size_class: XL}
     SimulationStatusMessage:
       type: object
       required: [type, simulation_time, state]
@@ -374,30 +403,100 @@ components:
           format: double
         state:
           $ref: "#/components/schemas/SimulationState"
+        statistics:
+          $ref: "#/components/schemas/Statistics"
       example:
         type: simulation_status
-        simulation_time: 1.2
+        simulation_time: 60
         state: running
-    CollisionMessage:
+        statistics:
+          species:
+            cachalot: {expected_encounters: 0.02, expected_collisions: 0.003, expected_deaths: 0.0025, collisions: 0, deaths: 0}
+          vessel_types:
+            passager: {expected_encounters: 0.01, expected_collisions: 0.002, expected_deaths: 0.0018, collisions: 0, deaths: 0}
+          total: {expected_encounters: 0.05, expected_collisions: 0.004, expected_deaths: 0.003, collisions: 0, deaths: 0}
+          ship_speed_limit_kn: 0
+    StatsEntry:
       type: object
-      description: Évolution prévue ; non incluse dans les messages WebSocket courants.
-      required: [type, id, coordinates, extra]
+      description: |
+        Indicateurs cumulés. Les valeurs expected_* sont des espérances
+        (sommes de probabilités), stables d'une simulation à l'autre ;
+        collisions et deaths comptent les collisions tirées.
       properties:
-        type:
-          type: string
-          const: collision
+        expected_encounters: {type: number}
+        expected_collisions: {type: number}
+        expected_deaths: {type: number}
+        collisions: {type: integer}
+        deaths: {type: integer}
+    Statistics:
+      type: object
+      properties:
+        species:
+          type: object
+          description: Par espèce de cétacé
+          additionalProperties:
+            $ref: "#/components/schemas/StatsEntry"
+        vessel_types:
+          type: object
+          description: Par type de navire impliqué
+          additionalProperties:
+            $ref: "#/components/schemas/StatsEntry"
+        total:
+          $ref: "#/components/schemas/StatsEntry"
+        ship_speed_limit_kn:
+          type: number
+          description: Valeur courante du paramètre ship_speed (0 = aucune)
+    CollisionEvent:
+      type: object
+      required: [id, ship_id, cetacean_id, simulation_time, fatal, coordinates]
+      properties:
         id:
           type: string
+          description: |
+            Identifiant unique de l'événement, y compris après un redémarrage
+            de la simulation ou du serveur.
+          examples: [collision_mf2k3q9a_001]
+        ship_id:
+          type: string
+          description: Identifiant de l'entité navire
+        cetacean_id:
+          type: string
+          description: Identifiant de l'entité cétacé
+        simulation_time:
+          type: number
+          format: double
+        fatal:
+          type: boolean
+          description: Collision mortelle (tirage selon la létalité)
         coordinates:
           $ref: "#/components/schemas/Coordinates"
         extra:
           type: object
-          required: [ship_id, cetace_id, fatal]
-          properties:
-            ship_id: {type: string}
-            cetace_id: {type: string}
-            fatal: {type: boolean}
+          description: species, vessel_type, speed_kn, size_class
           additionalProperties: true
+    CollisionMessage:
+      type: object
+      required: [type, simulation_time, event]
+      properties:
+        type:
+          type: string
+          const: collision
+        simulation_time:
+          type: number
+          format: double
+        event:
+          $ref: "#/components/schemas/CollisionEvent"
+      example:
+        type: collision
+        simulation_time: 7260
+        event:
+          id: collision_mf2k3q9a_001
+          ship_id: ship_cargo_12
+          cetacean_id: cetacean_globicephale_0231
+          simulation_time: 7260
+          fatal: true
+          coordinates: {longitude: -16.85, latitude: 28.12}
+          extra: {species: globicephale, vessel_type: cargo, speed_kn: 14.2, size_class: XL}
     EntityDeleteMessage:
       type: object
       description: Évolution prévue pour signaler la disparition d'une entité.
@@ -420,7 +519,7 @@ components:
             $ref: "#/components/schemas/CommandResponse"
           example:
             success: false
-            message: démarrage impossible depuis l'état running
+            message: démarrage impossible depuis l'état "running"
     InternalServerError:
       description: Erreur interne du serveur
       content:

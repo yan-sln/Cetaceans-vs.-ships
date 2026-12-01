@@ -1,29 +1,52 @@
+// Serveur de simulation utilisé par le plugin QGIS : API REST pour les
+// commandes et WebSocket pour les positions, collisions et indicateurs.
+// Voir server/INTEGRATION_QGIS.md et contracts/openapi.yaml.
+//
+// On simule le scénario des Canaries (internal/scenario) à partir des données
+// de data/, donc il faut lancer le serveur depuis server/.
+//
+//	go run ./cmd/simulation                          # juin, 30 jours, 10 pas/s
+//	go run ./cmd/simulation -pas-par-seconde 50 -days 7 -seed 3
+//	SIMULATION_ADDR=127.0.0.1:9000 go run ./cmd/simulation
 package main
 
 import (
 	"context"
+	"flag"
 	"log"
-	"math"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"server/internal/agents"
 	"server/internal/api"
-	"server/internal/environment"
-	"server/internal/geometry"
+	"server/internal/scenario"
 	"server/internal/simulation"
 )
 
 func main() {
-	config := simulation.Config{
-		PasTemps: 0.1, // 10 pas par seconde
-		Duree:    10,  // durée de démonstration : 10 secondes simulées
-	}
+	p := scenario.DefaultParams()
+	days := flag.Float64("days", 30, "durée simulée (jours) avant l'état « finished »")
+	stepsPerSecond := flag.Float64("pas-par-seconde", 10, "pas de simulation (60 s simulées chacun) exécutés par seconde réelle")
+	flag.Int64Var(&p.Seed, "seed", p.Seed, "graine aléatoire (même graine = même simulation)")
+	flag.IntVar(&p.Mois, "mois", p.Mois, "mois simulé (1–12) : présence saisonnière du rorqual de Bryde")
+	flag.Float64Var(&p.LimiteZMPV, "limite-zmpv", p.LimiteZMPV, "vitesse maximale (nœuds) dans la zone maritime particulièrement vulnérable (0 = aucune)")
+	flag.BoolVar(&p.Bruit, "bruit", p.Bruit, "les cétacés fuient le bruit des navires")
+	flag.Parse()
+	p.Out = os.Stdout
 
-	runtime, err := simulation.NewRuntime(newInitialWorld, config)
+	factory := func() (*simulation.World, error) {
+		sc, err := scenario.Build(p)
+		if err != nil {
+			return nil, err
+		}
+		return &simulation.World{Env: sc.Env, Agents: sc.Agents, Objects: sc.Objects, Routes: sc.Routes}, nil
+	}
+	runtime, err := simulation.NewRuntime(factory, simulation.RuntimeConfig{
+		MaxStep:        int(*days * 86400 / p.Dt),
+		StepsPerSecond: *stepsPerSecond,
+	})
 	if err != nil {
 		log.Fatalf("Initialisation du moteur impossible : %v", err)
 	}
@@ -59,48 +82,4 @@ func main() {
 		log.Fatalf("Serveur HTTP : %v", err)
 	}
 	log.Println("Serveur de simulation arrêté")
-}
-
-// Monde de démonstration conservé à partir de l'ancien main.go.
-// Cette fonction sera remplacée plus tard par le chargement des vraies données.
-func newInitialWorld() *environment.World {
-	return &environment.World{
-		Width:  1000,
-		Height: 1000,
-		Ships: []agents.Ship{
-			{
-				ID: 1, Position: geometry.Position{X: 100, Y: 500},
-				Speed: 10, Length: 100, Width: 20, Draft: 5, NumeroRoute: 1,
-			},
-			{
-				ID: 2, Position: geometry.Position{X: 450, Y: 500},
-				Speed: 8, Length: 80, Width: 15, Draft: 4, NumeroRoute: 2,
-			},
-		},
-		Cetaceans: []agents.Cetacean{
-			{
-				ID: 1, Species: "Cachalot", Position: geometry.Position{X: 500, Y: 500},
-				Speed: 2, Direction: math.Pi, Alive: true,
-				VitesseVerticale: 3, ProfondeurMax: 12,
-			},
-			{
-				ID: 2, Species: "Dauphin", Position: geometry.Position{X: 750, Y: 800},
-				Speed: 3, Depth: 10, Alive: true,
-				VitesseVerticale: -2, ProfondeurMax: 20, VitesseRotation: 0.05,
-			},
-		},
-		Zones: []environment.Zone{
-			{ID: 1, Center: geometry.Position{X: 500, Y: 500}, Radius: 150},
-		},
-		Routes: []environment.Route{
-			{
-				ID:        1,
-				Waypoints: []geometry.Position{{X: 100, Y: 500}, {X: 500, Y: 500}, {X: 900, Y: 500}},
-			},
-			{
-				ID:        2,
-				Waypoints: []geometry.Position{{X: 450, Y: 500}, {X: 450, Y: 540}, {X: 700, Y: 540}},
-			},
-		},
-	}
 }

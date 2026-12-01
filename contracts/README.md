@@ -64,12 +64,16 @@ Une valeur de paramètre invalide peut répondre HTTP 400.
 
 ### Paramètres
 
-Le paramètre actuellement pris en charge est `ship_speed`.
+Le paramètre actuellement pris en charge est `ship_speed` : vitesse maximale
+de tous les navires, partout, en nœuds (nombre positif ou nul ; 0 = aucune
+limite). Elle s'ajoute aux limites des zones réglementées, la plus stricte
+s'applique. Elle prend effet au pas suivant et est conservée lors d'un
+redémarrage.
 
 ```bash
 curl -X PUT http://127.0.0.1:8765/simulation/parameters/ship_speed \
   -H "Content-Type: application/json" \
-  -d '{"value": 12}'
+  -d '{"value": 10}'
 ```
 
 Ne pas annoncer d'autres paramètres comme disponibles avant leur prise en charge
@@ -87,7 +91,8 @@ Séquence attendue :
 
 1. Le client ouvre la connexion.
 2. Le serveur envoie un `snapshot` complet.
-3. Le serveur transmet ensuite les `entity_updates` et `simulation_status`.
+3. Le serveur transmet ensuite les `entity_updates`, `simulation_status` et
+   `collision`.
 4. Après une reconnexion, le serveur envoie un nouveau snapshot complet.
 5. Après un redémarrage accepté, le serveur publie un nouveau snapshot
    représentant le monde réinitialisé.
@@ -141,7 +146,21 @@ temps simulé, entités et routes.
 
 **Contrat des routes :** chaque route possède `id`, `name` et `coordinates`.
 Chaque position est un tableau `[longitude, latitude]`. C'est le format
-attendu par le plugin QGIS ; le serveur Go doit le produire tel quel.
+attendu par le plugin QGIS ; le serveur Go doit le produire tel quel. Le
+serveur ajoute `vessel_type` (type de navire qui emprunte la route) et
+`waypoints` (mêmes points sous forme d'objets `longitude` / `latitude`).
+
+**Identifiants et attributs des entités :** `ship_` ou `cetacean_` suivi de
+l'identifiant de l'agent (par exemple `ship_passager_03`,
+`cetacean_cachalot_057`). Le champ `extra` contient :
+
+- navire : `speed` (m/s), `speed_kn`, `length` (m), `vessel_type` (`passager`,
+  `cargo`, `petrolier`, `peche`, `autre`, `petit`, `observation`),
+  `size_class` (`S`, `M`, `L`, `XL`) ;
+- cétacé : `speed` (m/s), `species`, `size` (longueur, m), `alive`, `state`
+  (état comportemental), `fleeing` (fuit le bruit des navires).
+
+Un cétacé tué reste dans le monde avec `alive: false` et une vitesse nulle.
 
 ### Message `entity_updates`
 
@@ -179,14 +198,58 @@ Le serveur peut regrouper plusieurs entités dans une même trame.
 ```json
 {
   "type": "simulation_status",
-  "simulation_time": 1.2,
-  "state": "running"
+  "simulation_time": 60,
+  "state": "running",
+  "statistics": {
+    "species": {
+      "cachalot": {"expected_encounters": 0.02, "expected_collisions": 0.003,
+                   "expected_deaths": 0.0025, "collisions": 0, "deaths": 0}
+    },
+    "vessel_types": {
+      "passager": {"expected_encounters": 0.01, "expected_collisions": 0.002,
+                   "expected_deaths": 0.0018, "collisions": 0, "deaths": 0}
+    },
+    "total": {"expected_encounters": 0.05, "expected_collisions": 0.004,
+              "expected_deaths": 0.003, "collisions": 0, "deaths": 0},
+    "ship_speed_limit_kn": 0
+  }
 }
 ```
+
+Le serveur l'envoie après chaque pas et après chaque commande acceptée.
+`statistics` contient les indicateurs cumulés par espèce, par type de navire
+et au total. Les valeurs `expected_*` sont des espérances (sommes de
+probabilités), stables d'une simulation à l'autre ; `collisions` et `deaths`
+comptent les collisions tirées.
 
 Le temps simulé provient de Go. Le `QTimer` du plugin cadence uniquement
 l'application des changements aux couches QGIS ; il ne constitue pas
 l'horloge de simulation.
+
+### Message `collision`
+
+Un message par collision tirée par le moteur :
+
+```json
+{
+  "type": "collision",
+  "simulation_time": 7260,
+  "event": {
+    "id": "collision_mf2k3q9a_001",
+    "ship_id": "ship_cargo_12",
+    "cetacean_id": "cetacean_globicephale_0231",
+    "simulation_time": 7260,
+    "fatal": true,
+    "coordinates": {"longitude": -16.85, "latitude": 28.12},
+    "extra": {"species": "globicephale", "vessel_type": "cargo",
+              "speed_kn": 14.2, "size_class": "XL"}
+  }
+}
+```
+
+Une collision est un événement : le plugin conserve chaque occurrence et ne
+les coalesce pas comme des mises à jour de position. `event.id` est unique,
+y compris après un redémarrage de la simulation ou du serveur.
 
 ## 5. Règles géographiques
 
@@ -245,29 +308,6 @@ Les messages ci-dessous sont des besoins identifiés. Ils ne doivent être
 considérés comme implémentés que lorsque Go les émet effectivement et que
 le contrat est mis à jour.
 
-### Événement `collision`
-
-Format envisagé :
-
-```json
-{
-  "type": "collision",
-  "id": "collision_001",
-  "coordinates": {
-    "longitude": -15.39,
-    "latitude": 28.15
-  },
-  "extra": {
-    "ship_id": "ship_001",
-    "cetace_id": "cetacean_001",
-    "fatal": false
-  }
-}
-```
-
-Une collision est un événement : le plugin doit conserver chaque occurrence
-et ne pas les coalescer comme des mises à jour de position.
-
 ### Message unitaire `entity_update`
 
 Un message unitaire a également été envisagé. Le protocole courant décrit
@@ -287,6 +327,8 @@ Le nom et le schéma définitifs seront arrêtés avant implémentation.
 - Un nouveau snapshot est publié après un redémarrage.
 - Les événements non coalescibles, notamment collisions et suppressions
   lorsqu'elles seront implémentées, ne doivent pas être perdus.
+- Un client trop lent pour suivre le flux est déconnecté ; il retrouve un
+  état cohérent grâce au snapshot envoyé à sa reconnexion.
 - Une reconnexion doit permettre de retrouver un état cohérent via snapshot.
 - `simulation_time` doit être présent même lorsqu'il vaut zéro.
 - Les messages inconnus ou invalides sont journalisés côté plugin sans
@@ -302,7 +344,7 @@ curl -X POST http://127.0.0.1:8765/simulation/resume
 curl -X POST http://127.0.0.1:8765/simulation/restart
 curl -X PUT http://127.0.0.1:8765/simulation/parameters/ship_speed \
   -H "Content-Type: application/json" \
-  -d '{"value": 12}'
+  -d '{"value": 10}'
 ```
 
 Pour tester le flux temps réel, connecter un client WebSocket à
