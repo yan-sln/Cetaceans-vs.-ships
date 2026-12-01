@@ -1,10 +1,12 @@
 from qgis.core import (
     QgsFeature,
+    QgsField,
     QgsGeometry,
     QgsPointXY,
     QgsProject,
     QgsVectorLayer,
 )
+from qgis.PyQt.QtCore import QVariant
 
 
 class LayerManager:
@@ -21,7 +23,9 @@ class LayerManager:
         "routes": {
             "geometry": "LineString",
             "name": "Routes",
-            "fields": ("field=route_id:string(80)&field=route_name:string(120)"),
+            "fields": (
+                "field=route_id:string(80)&field=route_name:string(120)&field=vessel_type:string(40)"
+            ),
         },
         "ships": {
             "geometry": "Point",
@@ -45,6 +49,8 @@ class LayerManager:
                 "&field=speed:double"
                 "&field=size:double"
                 "&field=revision:integer"
+                "&field=alive:integer"
+                "&field=species:string(80)"
             ),
         },
         "collisions": {
@@ -88,6 +94,7 @@ class LayerManager:
             if layer is None:
                 layer = self._createLayer(role, definition)
 
+            self._ensureOptionalFields(role, layer)
             layers[role] = layer
 
         self.routes_layer = layers["routes"]
@@ -108,6 +115,31 @@ class LayerManager:
                     return layer
 
         return None
+
+    @staticmethod
+    def _ensureOptionalFields(role, layer):
+        """Ajoute les champs récents aux couches mémoire déjà présentes."""
+        additions = {
+            "routes": [("vessel_type", QVariant.String, 40)],
+            "cetaceans": [
+                ("alive", QVariant.Int, 0),
+                ("species", QVariant.String, 80),
+            ],
+        }.get(role, [])
+        missing = [
+            QgsField(name, field_type, len=length)
+            if length
+            else QgsField(name, field_type)
+            for name, field_type, length in additions
+            if layer.fields().indexFromName(name) < 0
+        ]
+        if missing:
+            provider = layer.dataProvider()
+            if not provider.addAttributes(missing):
+                raise RuntimeError(
+                    f"Impossible d'ajouter des champs à la couche {role}"
+                )
+            layer.updateFields()
 
     def _createLayer(self, role, definition):
         """Crée une couche mémoire EPSG:4326."""
@@ -206,7 +238,9 @@ class LayerManager:
             feature = QgsFeature(self.routes_layer.fields())
 
             feature.setAttribute("route_id", route["id"])
-            feature.setAttribute("route_name", route["name"])
+            feature.setAttribute("route_name", route.get("name", route["id"]))
+            if self.routes_layer.fields().indexFromName("vessel_type") >= 0:
+                feature.setAttribute("vessel_type", route.get("vessel_type"))
 
             feature.setGeometry(QgsGeometry.fromPolylineXY(points))
 
@@ -219,6 +253,66 @@ class LayerManager:
                 raise RuntimeError("Erreur lors du chargement des routes")
 
             self.routes_layer.updateExtents()
+
+    def showRouteAlternative(self, route_key):
+        """
+        Affiche une route alternative si le snapshot Go contient son identifiant.
+
+        Les identifiants attendus sont route_A / route_B / route_C (ou A / B / C).
+        Le serveur actuel fournit des routes métier telles que cargo_01 :
+        aucune correspondance A/B/C n'est donc supposée arbitrairement.
+        """
+        if self.routes_layer is None or not self.routes_layer.isValid():
+            return False
+
+        key = str(route_key).upper()
+        candidates = {key, f"route_{key}", f"Route {key}"}
+        match = None
+        for feature in self.routes_layer.getFeatures():
+            route_id = str(feature["route_id"] or "")
+            route_name = str(feature["route_name"] or "")
+            if route_id in candidates or route_name in candidates:
+                match = route_id or route_name
+                break
+
+        if match is None:
+            # Ne pas laisser un ancien filtre actif lorsqu'une route demandée
+            # n'existe pas dans le snapshot courant.
+            self.showAllRoutes()
+            return False
+
+        escaped = match.replace("'", "''")
+        self.routes_layer.setSubsetString(
+            f"\"route_id\" = '{escaped}' OR \"route_name\" = '{escaped}'"
+        )
+        self.routes_layer.triggerRepaint()
+        return True
+
+    def showAllRoutes(self):
+        if self.routes_layer is not None and self.routes_layer.isValid():
+            self.routes_layer.setSubsetString("")
+            self.routes_layer.triggerRepaint()
+
+    def clearCollisionLayer(self):
+        """Vide uniquement les événements de collision, par exemple après restart."""
+        if self.collisions_layer is None or not self.collisions_layer.isValid():
+            self.collision_fids.clear()
+            return
+        fids = [feature.id() for feature in self.collisions_layer.getFeatures()]
+        if fids and not self.collisions_layer.dataProvider().deleteFeatures(fids):
+            raise RuntimeError("Impossible de vider la couche des collisions")
+        self.collision_fids.clear()
+        self.collisions_layer.updateExtents()
+        self.collisions_layer.triggerRepaint()
+
+    def countFatalCollisions(self):
+        if self.collisions_layer is None or not self.collisions_layer.isValid():
+            return 0
+        return sum(
+            1
+            for feature in self.collisions_layer.getFeatures()
+            if bool(feature["fatal"])
+        )
 
     # ---------------------------------------------------------
     # ENTITES DYNAMIQUES
@@ -311,6 +405,8 @@ class LayerManager:
                 values["length"] = extra.get("length")
             else:
                 values["size"] = extra.get("size")
+                values["alive"] = int(bool(extra.get("alive", True)))
+                values["species"] = extra.get("species")
 
             if identifier in index:
                 fid = index[identifier]

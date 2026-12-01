@@ -123,6 +123,10 @@ class EntityUpdater:
         self.acknowledge_batch()
         return batch
 
+    def clear_pending_collisions(self):
+        """Écarte les événements en attente lors du passage à un nouveau monde."""
+        self.pending_collisions.clear()
+
     def clear_pending(self):
         """Vide les données en attente sans effacer les révisions connues."""
         self.acknowledge_batch()
