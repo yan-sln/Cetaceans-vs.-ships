@@ -102,6 +102,9 @@ func main() {
 		PasTemps: 1,
 		Duree:    10,
 		Graine:   42,
+
+		RalentissementActif: true,
+		VitesseMaxZone:      5,
 	}
 
 	// Creation du moteur.
@@ -123,11 +126,15 @@ func main() {
 			moteur.Horloge.Iteration)
 
 		// Affichage des navires.
+		// Affichage des navires avec leur vitesse actuelle.
 		for _, navire := range monde.Ships {
-			fmt.Printf("Navire %d : (%.1f, %.1f)\n",
+			fmt.Printf(
+				"Navire %d : (%.1f, %.1f) | Vitesse : %.1f m/s\n",
 				navire.ID,
 				navire.Position.X,
-				navire.Position.Y)
+				navire.Position.Y,
+				navire.Speed,
+			)
 		}
 
 		// Affichage des cetaces.

@@ -27,6 +27,8 @@ type Engine struct {
 	contactsActifs map[paireAgents]bool
 
 	generateur *rand.Rand
+
+	vitessesInitiales []float64
 }
 
 // Cree un nouveau moteur.
@@ -53,6 +55,13 @@ func NewEngine(
 		}
 	}
 
+	// Memorise la vitesse normale de chaque navire.
+	vitessesInitiales := make([]float64, len(monde.Ships))
+
+	for indice, navire := range monde.Ships {
+		vitessesInitiales[indice] = navire.Speed
+	}
+
 	return &Engine{
 		Monde:          monde,
 		Configuration:  configuration,
@@ -62,6 +71,7 @@ func NewEngine(
 		generateur: rand.New(
 			rand.NewSource(configuration.Graine),
 		),
+		vitessesInitiales: vitessesInitiales,
 	}, nil
 }
 
@@ -141,9 +151,15 @@ func (moteur *Engine) Step() bool {
 	}
 
 	// Deplacement des navires.
+	// Deplacement des navires.
 	for indice := range moteur.Monde.Ships {
+
 		navire := &moteur.Monde.Ships[indice]
 
+		// On choisit d'abord la vitesse du navire.
+		moteur.appliquerRalentissement(indice)
+
+		// Puis on effectue le deplacement.
 		if navire.NumeroRoute == 0 {
 			navire.Move(pasTemps)
 		} else {
