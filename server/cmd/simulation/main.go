@@ -142,19 +142,51 @@ func main() {
 
 	fmt.Println("\nEtat final :", moteur.Etat)
 
-	fmt.Printf(
-		"\nNombre de collisions : %d\n",
-		len(moteur.Collisions),
-	)
+	// Calcul du bilan final.
+	stats := moteur.CalculerStatistiques()
 
-	fmt.Printf(
-		"Nombre de morts : %d\n",
-		moteur.NombreMorts(),
-	)
+	fmt.Println("\n===== BILAN DE LA SIMULATION =====")
+
+	fmt.Printf("Temps simule : %.1f s\n", stats.TempsSimule)
+	fmt.Printf("Nombre de navires : %d\n", stats.NombreNavires)
+	fmt.Printf("Nombre de cetaces : %d\n", stats.NombreCetaces)
+
+	fmt.Printf("\nCollisions : %d\n", stats.NombreCollisions)
+	fmt.Printf("Morts simules : %d\n", stats.NombreMorts)
+	fmt.Printf("Mortalite estimee : %.2f\n", stats.MortaliteEstimee)
+
+	fmt.Printf("\nDistance totale : %.1f m\n", stats.DistanceTotale)
+	fmt.Printf("Distance moyenne : %.1f m\n", stats.DistanceMoyenne)
+	fmt.Printf("Trajets termines : %d\n", stats.NombreTrajetsTermines)
+
+	if stats.NombreTrajetsTermines > 0 {
+		fmt.Printf(
+			"Duree moyenne des trajets termines : %.2f s\n",
+			stats.DureeMoyenneTrajets,
+		)
+	} else {
+		fmt.Println("Aucun trajet termine pour le moment.")
+	}
+
+	// Details de chaque navire.
+	fmt.Println("\n--- Navires ---")
+
+	for _, navire := range monde.Ships {
+		fmt.Printf(
+			"Navire %d : %.1f m parcourus | %.2f s de navigation | Arrive : %t\n",
+			navire.ID,
+			navire.DistanceParcourue,
+			navire.TempsNavigation,
+			navire.EstArrive,
+		)
+	}
+
+	// Details des collisions.
+	fmt.Println("\n--- Collisions ---")
 
 	for _, collision := range moteur.Collisions {
 		fmt.Printf(
-			"Navire %d / Cetace %d | Temps : %.2f s | Probabilite : %.0f %% | Mortelle : %t\n",
+			"Navire %d / Cetace %d | %.2f s | Probabilite : %.0f %% | Mortelle : %t\n",
 			collision.IDNavire,
 			collision.IDCetace,
 			collision.Temps,
