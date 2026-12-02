@@ -101,6 +101,7 @@ func main() {
 	configuration := simulation.Config{
 		PasTemps: 1,
 		Duree:    10,
+		Graine:   42,
 	}
 
 	// Creation du moteur.
@@ -142,18 +143,23 @@ func main() {
 	fmt.Println("\nEtat final :", moteur.Etat)
 
 	fmt.Printf(
-		"Nombre de collisions : %d\n",
+		"\nNombre de collisions : %d\n",
 		len(moteur.Collisions),
+	)
+
+	fmt.Printf(
+		"Nombre de morts : %d\n",
+		moteur.NombreMorts(),
 	)
 
 	for _, collision := range moteur.Collisions {
 		fmt.Printf(
-			"Collision navire %d / cetace %d a %.2f s - Position (%.1f, %.1f)\n",
+			"Navire %d / Cetace %d | Temps : %.2f s | Probabilite : %.0f %% | Mortelle : %t\n",
 			collision.IDNavire,
 			collision.IDCetace,
 			collision.Temps,
-			collision.Position.X,
-			collision.Position.Y,
+			collision.ProbabiliteMortalite*100,
+			collision.Mortelle,
 		)
 	}
 }

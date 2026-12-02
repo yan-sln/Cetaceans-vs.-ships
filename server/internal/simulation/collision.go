@@ -16,6 +16,9 @@ type Collision struct {
 	Temps         float64
 	Position      geometry.Position
 	VitesseNavire float64
+
+	ProbabiliteMortalite float64
+	Mortelle             bool
 }
 
 // Permet de reconnaitre un couple navire-cetace.
@@ -125,7 +128,8 @@ func (moteur *Engine) detecterCollisions(
 ) {
 
 	for i, navire := range moteur.Monde.Ships {
-		for j, cetace := range moteur.Monde.Cetaceans {
+		for j := range moteur.Monde.Cetaceans {
+			cetace := &moteur.Monde.Cetaceans[j]
 
 			cle := paireAgents{
 				indiceNavire: i,
@@ -134,7 +138,7 @@ func (moteur *Engine) detecterCollisions(
 
 			contact, proportion := contactPendantPas(
 				navire,
-				cetace,
+				*cetace,
 				anciennesPositionsNavires[i],
 				anciennesPositionsCetaces[j],
 				anciennesProfondeurs[j],
@@ -162,6 +166,11 @@ func (moteur *Engine) detecterCollisions(
 						VitesseNavire: navire.Speed,
 					},
 				)
+				// On applique la mortalite a la collision
+				// qui vient d'etre enregistree.
+				derniereCollision := &moteur.Collisions[len(moteur.Collisions)-1]
+
+				moteur.appliquerMortalite(cetace, derniereCollision)
 			}
 
 			// On regarde si les agents restent en contact.

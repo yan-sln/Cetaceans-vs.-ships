@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"fmt"
+	"math/rand"
 	"server/internal/environment"
 	"server/internal/geometry"
 )
@@ -24,6 +25,8 @@ type Engine struct {
 
 	Collisions     []Collision
 	contactsActifs map[paireAgents]bool
+
+	generateur *rand.Rand
 }
 
 // Cree un nouveau moteur.
@@ -55,6 +58,10 @@ func NewEngine(
 		Configuration:  configuration,
 		Etat:           Pret,
 		contactsActifs: make(map[paireAgents]bool),
+
+		generateur: rand.New(
+			rand.NewSource(configuration.Graine),
+		),
 	}, nil
 }
 

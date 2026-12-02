@@ -8,6 +8,7 @@ import (
 type Config struct {
 	PasTemps float64
 	Duree    float64
+	Graine   int64
 }
 
 // Verifie que les parametres sont valides.
