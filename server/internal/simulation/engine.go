@@ -3,6 +3,7 @@ package simulation
 import (
 	"fmt"
 	"server/internal/environment"
+	"server/internal/geometry"
 )
 
 type State string
@@ -20,10 +21,16 @@ type Engine struct {
 	Configuration Config
 	Horloge       Clock
 	Etat          State
+
+	Collisions     []Collision
+	contactsActifs map[paireAgents]bool
 }
 
-// Initialiser le moteur de simulation
-func NewEngine(monde *environment.World, configuration Config) (*Engine, error) {
+// Cree un nouveau moteur.
+func NewEngine(
+	monde *environment.World,
+	configuration Config,
+) (*Engine, error) {
 
 	if monde == nil {
 		return nil, fmt.Errorf("le monde est manquant")
@@ -33,7 +40,7 @@ func NewEngine(monde *environment.World, configuration Config) (*Engine, error) 
 		return nil, erreur
 	}
 
-	// Verifie que les routes attribuees aux navires existent.
+	// Verifie que les routes attribuees existent.
 	for _, navire := range monde.Ships {
 		if navire.NumeroRoute != 0 &&
 			monde.TrouverRoute(navire.NumeroRoute) == nil {
@@ -44,53 +51,86 @@ func NewEngine(monde *environment.World, configuration Config) (*Engine, error) 
 	}
 
 	return &Engine{
-		Monde:         monde,
-		Configuration: configuration,
-		Etat:          Pret,
+		Monde:          monde,
+		Configuration:  configuration,
+		Etat:           Pret,
+		contactsActifs: make(map[paireAgents]bool),
 	}, nil
 }
 
-// Demarre la simulation
+// Demarre le moteur.
 func (moteur *Engine) Start() {
 	if moteur.Etat == Pret {
 		moteur.Etat = EnCours
 	}
 }
 
-// Met en pause la simulation
+// Met le moteur en pause.
 func (moteur *Engine) Pause() {
 	if moteur.Etat == EnCours {
 		moteur.Etat = EnPause
 	}
 }
 
-// Reprend la simulation
+// Reprend une simulation en pause.
 func (moteur *Engine) Resume() {
 	if moteur.Etat == EnPause {
 		moteur.Etat = EnCours
 	}
 }
 
-// Arreter la simulation
+// Arrete le moteur.
 func (moteur *Engine) Stop() {
-	if moteur.Etat == Pret || moteur.Etat == EnCours || moteur.Etat == EnPause {
+	if moteur.Etat == Pret ||
+		moteur.Etat == EnCours ||
+		moteur.Etat == EnPause {
 		moteur.Etat = Arrete
 	}
 }
 
-// Execute une iteration de la simulation
+// Fait avancer la simulation d'une iteration.
 func (moteur *Engine) Step() bool {
 
 	if moteur.Etat != EnCours {
 		return false
 	}
 
-	tempsRestant := moteur.Configuration.Duree - moteur.Horloge.TempsEcoule
+	tempsRestant := moteur.Configuration.Duree -
+		moteur.Horloge.TempsEcoule
+
 	pasTemps := moteur.Configuration.PasTemps
 
-	// Ajuster dernier pas de temps
 	if pasTemps > tempsRestant {
 		pasTemps = tempsRestant
+	}
+
+	// Sauvegarde des positions avant deplacement.
+	anciennesPositionsNavires := make(
+		[]geometry.Position,
+		len(moteur.Monde.Ships),
+	)
+
+	anciennesPositionsCetaces := make(
+		[]geometry.Position,
+		len(moteur.Monde.Cetaceans),
+	)
+
+	anciennesProfondeurs := make(
+		[]float64,
+		len(moteur.Monde.Cetaceans),
+	)
+
+	for i := range moteur.Monde.Ships {
+		anciennesPositionsNavires[i] =
+			moteur.Monde.Ships[i].Position
+	}
+
+	for i := range moteur.Monde.Cetaceans {
+		anciennesPositionsCetaces[i] =
+			moteur.Monde.Cetaceans[i].Position
+
+		anciennesProfondeurs[i] =
+			moteur.Monde.Cetaceans[i].Depth
 	}
 
 	// Deplacement des navires.
@@ -98,26 +138,34 @@ func (moteur *Engine) Step() bool {
 		navire := &moteur.Monde.Ships[indice]
 
 		if navire.NumeroRoute == 0 {
-			// Sans route, on garde le deplacement simple.
 			navire.Move(pasTemps)
 		} else {
-			// Sinon, on suit la route attribuee.
 			route := moteur.Monde.TrouverRoute(navire.NumeroRoute)
 			navire.SuivreRoute(pasTemps, route.Waypoints)
 		}
 	}
 
-	// Deplacement de tous les cetaces
+	// Deplacement des cetaces.
 	for i := range moteur.Monde.Cetaceans {
 		moteur.Monde.Cetaceans[i].Move(pasTemps)
 	}
 
-	// Mettre a jour de l'horloge
+	// Detection des collisions.
+	moteur.detecterCollisions(
+		anciennesPositionsNavires,
+		anciennesPositionsCetaces,
+		anciennesProfondeurs,
+		pasTemps,
+	)
+
+	// Mise a jour de l'horloge.
 	moteur.Horloge.Advance(pasTemps)
 
-	// Verifier  la fin de simulation
+	// Fin de simulation.
 	if pasTemps == tempsRestant {
-		moteur.Horloge.TempsEcoule = moteur.Configuration.Duree
+		moteur.Horloge.TempsEcoule =
+			moteur.Configuration.Duree
+
 		moteur.Etat = Termine
 	}
 

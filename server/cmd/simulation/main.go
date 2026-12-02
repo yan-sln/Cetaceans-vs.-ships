@@ -59,6 +59,14 @@ func main() {
 				ProfondeurMax:    20,
 				VitesseRotation:  0.05,
 			},
+			{
+				ID:       3,
+				Species:  "Cetace de test",
+				Position: geometry.Position{X: 165, Y: 500},
+				Speed:    0,
+				Depth:    1,
+				Alive:    true,
+			},
 		},
 
 		Zones: []environment.Zone{
@@ -132,4 +140,20 @@ func main() {
 	}
 
 	fmt.Println("\nEtat final :", moteur.Etat)
+
+	fmt.Printf(
+		"Nombre de collisions : %d\n",
+		len(moteur.Collisions),
+	)
+
+	for _, collision := range moteur.Collisions {
+		fmt.Printf(
+			"Collision navire %d / cetace %d a %.2f s - Position (%.1f, %.1f)\n",
+			collision.IDNavire,
+			collision.IDCetace,
+			collision.Temps,
+			collision.Position.X,
+			collision.Position.Y,
+		)
+	}
 }
