@@ -1,11 +1,11 @@
-from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtCore import pyqtSignal
 from qgis.PyQt.QtWidgets import (
     QDockWidget,
+    QDoubleSpinBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -48,12 +48,15 @@ class SimulationDock(QDockWidget):
         metrics_layout = QVBoxLayout(metrics)
         self.real_time_label = QLabel("Temps d'exécution : 0 s")
         self.simulated_time_label = QLabel("Temps simulé : 0 s")
+
         counters = QHBoxLayout()
         self.collisions_label = QLabel("Collisions : 0")
         self.deaths_label = QLabel("Mortalité : 0")
         self.expected_label = QLabel("Valeurs attendues : —")
+
         counters.addWidget(self.collisions_label)
         counters.addWidget(self.deaths_label)
+
         metrics_layout.addWidget(self.real_time_label)
         metrics_layout.addWidget(self.simulated_time_label)
         metrics_layout.addLayout(counters)
@@ -62,10 +65,12 @@ class SimulationDock(QDockWidget):
         # Contrôles de simulation
         controls = QGroupBox("Simulation")
         controls_layout = QHBoxLayout(controls)
+
         self.start_button = QPushButton("Démarrer")
         self.pause_button = QPushButton("Pause")
         self.resume_button = QPushButton("Reprendre")
         self.restart_button = QPushButton("Réinitialiser")
+
         for button in (
             self.start_button,
             self.pause_button,
@@ -78,33 +83,47 @@ class SimulationDock(QDockWidget):
         self.pause_button.clicked.connect(self.pauseRequested.emit)
         self.resume_button.clicked.connect(self.resumeRequested.emit)
         self.restart_button.clicked.connect(self.restartRequested.emit)
+
         controls.setEnabled(False)
         self.controls_group = controls
 
-        # Vitesse maximale des navires : 0 signifie aucune limite.
+        # Vitesse maximale des navires.
+        # 0 signifie : aucune limite globale.
         speed_group = QGroupBox("Vitesse maximale des navires")
         speed_layout = QVBoxLayout(speed_group)
+
         speed_row = QHBoxLayout()
-        self.speed_slider = QSlider(Qt.Orientation.Horizontal)
-        self.speed_slider.setRange(0, 300)  # 0 à 30 nœuds, pas de 0,1
-        self.speed_slider.setSingleStep(1)
-        self.speed_slider.setPageStep(10)
-        self.speed_value_label = QLabel("Aucune limite")
-        self.speed_value_label.setMinimumWidth(95)
-        speed_row.addWidget(self.speed_slider, 1)
-        speed_row.addWidget(self.speed_value_label)
-        self.speed_state_label = QLabel("Valeur confirmée par le serveur")
+
+        self.speed_input = QDoubleSpinBox()
+        self.speed_input.setRange(0.0, 30.0)
+        self.speed_input.setDecimals(1)
+        self.speed_input.setSingleStep(0.1)
+        self.speed_input.setSuffix(" nœuds")
+        self.speed_input.setSpecialValueText("Aucune limite")
+        self.speed_input.setValue(0.0)
+        self.speed_input.setMinimumWidth(120)
+
+        self.speed_send_button = QPushButton("Envoyer")
+        self.speed_send_button.clicked.connect(self._emit_speed)
+
+        speed_row.addWidget(QLabel("Nouvelle valeur (max 50):"))
+        speed_row.addWidget(self.speed_input, 1)
+        speed_row.addWidget(self.speed_send_button)
+
+        self.speed_state_label = QLabel("Valeur non encore confirmée")
+
         speed_layout.addLayout(speed_row)
         speed_layout.addWidget(self.speed_state_label)
-        self.speed_slider.valueChanged.connect(self._display_speed_preview)
-        self.speed_slider.sliderReleased.connect(self._emit_speed)
+
         self.speed_group = speed_group
         speed_group.setEnabled(False)
 
         # Sélection visuelle des routes alternatives.
         routes_group = QGroupBox("Routes secondaires")
         routes_layout = QHBoxLayout(routes_group)
+
         self.route_buttons = {}
+
         for route in ("A", "B", "C"):
             button = QPushButton(f"Route {route}")
             button.setCheckable(True)
@@ -113,15 +132,18 @@ class SimulationDock(QDockWidget):
             )
             routes_layout.addWidget(button)
             self.route_buttons[route] = button
+
         routes_group.setEnabled(False)
         self.routes_group = routes_group
 
-        # État des couches sous forme compacte.
+        # État des couches QGIS
         self.layers_label = QLabel("Couches QGIS : non initialisées")
         self.layers_label.setWordWrap(True)
+
         self.entity_counts_label = QLabel("Entités : —")
         self.entity_counts_label.setWordWrap(True)
 
+        # Assemblage du panneau
         self.layout.addWidget(self.title_label)
         self.layout.addLayout(server_row)
         self.layout.addWidget(self.status_label)
@@ -133,29 +155,29 @@ class SimulationDock(QDockWidget):
         self.layout.addWidget(self.layers_label)
         self.layout.addWidget(self.entity_counts_label)
         self.layout.addStretch()
+
         self.setWidget(self.container)
 
-    def _display_speed_preview(self, slider_value):
-        speed = slider_value / 10.0
-        self.speed_value_label.setText(
-            "Aucune limite" if speed == 0 else f"{speed:.1f} nœuds"
-        )
-
     def _emit_speed(self):
-        self.speedChanged.emit(self.speed_slider.value() / 10.0)
+        """Envoie la valeur saisie au contrôleur."""
+        self.speedChanged.emit(float(self.speed_input.value()))
 
     def _select_route(self, route, checked):
         if not checked:
             self.route_buttons[route].setChecked(True)
+
         for key, button in self.route_buttons.items():
             button.setChecked(key == route)
+
         self.routeSelected.emit(route)
 
     def updateLayerStatus(self, layers):
         statuses = []
+
         for name, layer in layers.items():
             ready = layer is not None and layer.isValid()
             statuses.append(f"{name} {'✓' if ready else '✗'}")
+
         self.layers_label.setText("Couches QGIS : " + " · ".join(statuses))
 
     def updateEntityCounts(self, counts):
@@ -166,7 +188,9 @@ class SimulationDock(QDockWidget):
             ("cetaceans", "Cétacés"),
             ("collisions", "Collisions"),
         )
+
         values = [f"{label} : {int(counts.get(key, 0))}" for key, label in labels]
+
         self.entity_counts_label.setText("Entités : " + " · ".join(values))
 
     def updateSimulationStatus(self, status):
@@ -174,32 +198,47 @@ class SimulationDock(QDockWidget):
 
     def updateSimulationState(self, state, message):
         self.simulation_status_label.setText(message)
+
         self.start_button.setEnabled(state == "ready")
         self.pause_button.setEnabled(state == "running")
         self.resume_button.setEnabled(state == "paused")
+
         self.restart_button.setEnabled(
-            state in ("ready", "running", "paused", "stopped", "finished")
+            state
+            in (
+                "ready",
+                "running",
+                "paused",
+                "stopped",
+                "finished",
+            )
         )
 
     def setServerStarted(self, started):
         self.server_button.setEnabled(not started)
+
         self.server_button.setText(
             "Serveur démarré" if started else "Démarrer le serveur"
         )
+
         self.server_label.setText(
             "Serveur : processus actif" if started else "Serveur : arrêté"
         )
+
         if not started:
             self.setApiReady(False)
 
     def setApiReady(self, ready):
         self.api_ready = bool(ready)
+
         self.controls_group.setEnabled(ready)
         self.speed_group.setEnabled(ready)
         self.routes_group.setEnabled(ready)
+
         if not ready:
             for button in self.route_buttons.values():
                 button.setEnabled(False)
+
             for button in (
                 self.start_button,
                 self.pause_button,
@@ -213,6 +252,7 @@ class SimulationDock(QDockWidget):
 
     def updateTimes(self, real_seconds, simulated_label):
         self.real_time_label.setText(f"Temps d'exécution : {real_seconds:.0f} s")
+
         self.simulated_time_label.setText(f"Temps simulé : {simulated_label}")
 
     def updateStatistics(
@@ -223,7 +263,9 @@ class SimulationDock(QDockWidget):
         expected_deaths=None,
     ):
         self.collisions_label.setText(f"Collisions : {int(collisions)}")
+
         self.deaths_label.setText(f"Mortalité : {int(deaths)}")
+
         if expected_collisions is None or expected_deaths is None:
             self.expected_label.setText("Valeurs attendues : —")
         else:
@@ -234,26 +276,32 @@ class SimulationDock(QDockWidget):
             )
 
     def setSpeedLimit(self, speed_knots):
-        value = max(0, min(300, round(float(speed_knots) * 10)))
-        self.speed_slider.blockSignals(True)
-        self.speed_slider.setValue(value)
-        self.speed_slider.blockSignals(False)
-        self.speed_slider.setEnabled(getattr(self, "api_ready", False))
-        self._display_speed_preview(value)
+        """
+        Met à jour la valeur confirmée par le serveur.
+
+        Important : ne modifie pas le champ de saisie.
+        Les mises à jour WebSocket ne doivent pas écraser
+        la valeur que l'utilisateur est en train de saisir.
+        """
+        self.speed_send_button.setEnabled(getattr(self, "api_ready", False))
+
         self.speed_state_label.setText("Valeur confirmée par le serveur")
 
     def setSpeedPending(self, speed_knots):
-        self.speed_slider.setEnabled(False)
-        self.speed_state_label.setText(
-            f"Envoi de {speed_knots:.1f} nœuds…"
-            if speed_knots > 0
-            else "Envoi de la suppression de limite…"
-        )
+        """Indique qu'une modification est en cours d'envoi."""
+        self.speed_send_button.setEnabled(False)
+
+        if speed_knots > 0:
+            message = f"Envoi de {speed_knots:.1f} nœuds…"
+        else:
+            message = "Envoi de la suppression de limite…"
+
+        self.speed_state_label.setText(message)
 
     def setSpeedError(self, message):
-        self.speed_slider.setEnabled(
-            self.api_ready if hasattr(self, "api_ready") else True
-        )
+        """Affiche l'erreur et autorise une nouvelle tentative."""
+        self.speed_send_button.setEnabled(getattr(self, "api_ready", False))
+
         self.speed_state_label.setText(f"Erreur : {message}")
 
     def setRouteMessage(self, message):
