@@ -11,6 +11,8 @@ go run ./cmd/simulation
 
 Adresse par défaut : `127.0.0.1:8765`. Elle peut être remplacée avec la variable `SIMULATION_ADDR`.
 
+Au lancement, le serveur charge les données de `data/` et construit le scénario des Canaries (environ 2 600 agents) : `/health` répond après quelques secondes. Options : `-days` (30 par défaut), `-pas-par-seconde` (10 par défaut ; un pas = 60 s simulées), `-seed`, `-mois`, `-limite-zmpv`, `-bruit`.
+
 ## REST
 
 - `GET /health`
@@ -18,29 +20,34 @@ Adresse par défaut : `127.0.0.1:8765`. Elle peut être remplacée avec la varia
 - `POST /simulation/pause`
 - `POST /simulation/resume`
 - `POST /simulation/restart`
-- `PUT /simulation/parameters/ship_speed` avec `{"value": 12.5}`
+- `PUT /simulation/parameters/ship_speed` avec `{"value": 10}`
 
 Les commandes renvoient `{"success": true, "message": "..."}` ou un code HTTP d'erreur avec `success: false`.
+
+**`ship_speed`** : vitesse maximale de tous les navires, partout, **en nœuds** (nombre ≥ 0 ; `0` = aucune limite). Elle s'ajoute aux limites des zones réglementées (10 nœuds dans la réserve intégrale de La Palma, par exemple) : la plus stricte s'applique. Elle prend effet au pas suivant et est conservée lors d'un `restart`.
+
+**`restart`** recrée le monde avec les mêmes options (même graine) : il prend quelques secondes.
 
 ## WebSocket
 
 URL : `ws://127.0.0.1:8765/ws`.
 
-Le premier message est un `snapshot`, suivi de `entity_updates` et `simulation_status`.
+Le premier message est un `snapshot`, suivi de `entity_updates`, `simulation_status` et `collision`.
 
 Chaque entité possède `id`, `entity_type`, `revision`, `coordinates`, `rotation` et `extra`.
 
-- Identifiants : `ship_001`, `cetacean_001`, etc.
-- `coordinates.longitude` et `coordinates.latitude` : degrés WGS84.
+- Identifiants : `ship_` ou `cetacean_` suivi de l'identifiant de l'agent, par exemple `ship_passager_03`, `ship_observation_12`, `cetacean_cachalot_057`.
+- `coordinates.longitude` et `coordinates.latitude` : degrés WGS84, convertis exactement depuis l'UTM 28N du moteur.
 - `rotation` : azimut en degrés, 0 = nord, 90 = est.
-- `extra.speed` : mètres par seconde.
-- Routes : `routes`, avec des `waypoints` géographiques.
+- `extra` d'un navire : `speed` (m/s), `speed_kn`, `length` (m), `vessel_type` (`passager`, `cargo`, `petrolier`, `peche`, `autre`, `petit`, `observation`), `size_class` (`S`, `M`, `L`, `XL`).
+- `extra` d'un cétacé : `speed` (m/s), `species`, `size` (longueur en m), `alive`, `state` (état comportemental), `fleeing` (fuit le bruit des navires).
+- Routes (dans le `snapshot`) : `id`, `name`, `vessel_type`, `waypoints` (objets `longitude`/`latitude`) et `coordinates` (même points, `[longitude, latitude]`, format lu par `LayerManager.loadRoutes`).
+- `simulation_status` : `state`, `simulation_time` (s) et `statistics` : par espèce (`species`), par type de navire (`vessel_types`) et au total, les rencontres, collisions et morts attendues (`expected_*`, espérances) et les collisions et morts tirées (`collisions`, `deaths`), ainsi que `ship_speed_limit_kn`.
+- `collision` : `{"type": "collision", "simulation_time": …, "event": {"id": "collision_<run>_001", "ship_id": …, "cetacean_id": …, "simulation_time": …, "fatal": …, "coordinates": {…}, "extra": {"species", "vessel_type", "speed_kn", "size_class"}}}`, format lu par `EntityUpdater` et `LayerManager.addCollisions`. L'identifiant contient un préfixe propre à chaque monde (`<run>`), car le plugin ignore une collision dont l'identifiant est déjà dans sa couche : sans lui, les collisions d'après un redémarrage seraient perdues.
 
-## Limites de cette première intégration
+## Limites de cette intégration
 
-1. Les coordonnées du moteur sont encore des coordonnées locales X/Y en mètres. `runtime.go` les convertit provisoirement en longitude/latitude à partir d'une origine fixe proche des Canaries. Ce n'est pas une transformation géodésique de production. Il faudra définir le CRS projeté réel et remplacer cette conversion.
-2. Les collisions ne sont pas calculées par le moteur actuel ; aucun événement de collision n'est donc émis.
-3. Seul le paramètre `ship_speed` est actuellement pris en charge ; les autres paramètres doivent être ajoutés au fur et à mesure que leur sémantique métier est définie.
-4. Le moteur actuel est séquentiel. Le runtime le protège avec un mutex ; aucune goroutine par agent n'est introduite.
-5. Le snapshot contient les entités et les routes. Le plugin doit traiter les routes à partir du champ `routes` du message `snapshot`.
-6. Les mises à jour d'entités sont coalescibles. En cas de client WebSocket trop lent, la connexion est fermée ; le client doit se reconnecter et demander un nouveau snapshot.
+1. Le volume n'est pas encore réduit : à chaque pas, toutes les entités qui ont bougé sont envoyées (environ 2 600, 0,8 Mo). À régler plus tard (fréquence d'envoi, cétacés en option).
+2. Seul le paramètre `ship_speed` est pris en charge par l'API ; les autres options de scénario se règlent au lancement du serveur.
+3. Le moteur exécute une goroutine par agent, synchronisées pas à pas. Le runtime garantit qu'un seul pas tourne à la fois et que les commandes s'appliquent entre deux pas.
+4. Les mises à jour d'entités sont coalescibles. En cas de client WebSocket trop lent, la connexion est fermée ; le client doit se reconnecter et demander un nouveau snapshot.
