@@ -125,28 +125,11 @@ Certains dossiers, notamment `docs/user-guide/`, sont encore des emplacements de
 
 ### Build the QGis extension
 
-Create Go server binaries
+Pour un soucis de simplicité, le plugin peut-être directement généré à l'aide du fichier `run.sh`.
+
 ```bash
-# Go to server
-cd ./server
-
-# Linux x86-64
-GOOS=linux GOARCH=amd64 go build -o simulation ./cmd/simulation
-mv simulation ../plugin-qgis/server/bin/linux/
-
-# Windows x86-64
-GOOS=windows GOARCH=amd64 go build -o simulation.exe ./cmd/simulation
-mv simulation.exe ../plugin-qgis/server/bin/windows/
-```
-
-Ajoute les fichiers data
-```bash
-cd ..
-cp -rn ./server/data ./plugin-qgis/server/
-```
-
-On prépare l'extentsion
-```bash
-# Zip the plugin
-zip -r plugin.zip plugin-qgis -x "*/.*"
+# Rend le fichier exécutable
+chmod +x run.sh
+# L'exécute
+./run.sh
 ```
