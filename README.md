@@ -121,3 +121,32 @@ Certains dossiers, notamment `docs/user-guide/`, sont encore des emplacements de
 - [Modèle des agents et de collision](docs/architecture/modele_agents_collision.md) : formules, agents, boucle de simulation, choix et limites du modèle.
 - [Sources des paramètres](docs/sources/SOURCES.md) : référence de chaque paramètre biologique et réglementaire.
 - [Documentation d'architecture](docs/architecture/README.md) : rôles du serveur, du plugin et de QGIS, ainsi que les échanges REST et WebSocket.
+
+
+### Build the QGis extension
+
+Create Go server binaries
+```bash
+# Go to server
+cd ./server
+
+# Linux x86-64
+GOOS=linux GOARCH=amd64 go build -o simulation ./cmd/simulation
+mv simulation ../plugin-qgis/server/bin/linux/
+
+# Windows x86-64
+GOOS=windows GOARCH=amd64 go build -o simulation.exe ./cmd/simulation
+mv simulation.exe ../plugin-qgis/server/bin/windows/
+```
+
+Ajoute les fichiers data
+```bash
+cd ..
+cp -rn ./server/data ./plugin-qgis/server/
+```
+
+On prépare l'extentsion
+```bash
+# Zip the plugin
+zip -r plugin.zip plugin-qgis -x "*/.*"
+```
