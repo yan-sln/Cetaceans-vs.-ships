@@ -1,13 +1,12 @@
-
-# -*- coding: utf-8 -*-
-
 from qgis.core import (
-    QgsProject,
-    QgsVectorLayer,
     QgsFeature,
+    QgsField,
     QgsGeometry,
     QgsPointXY,
+    QgsProject,
+    QgsVectorLayer,
 )
+from qgis.PyQt.QtCore import QVariant
 
 
 class LayerManager:
@@ -25,8 +24,7 @@ class LayerManager:
             "geometry": "LineString",
             "name": "Routes",
             "fields": (
-                "field=route_id:string(80)"
-                "&field=route_name:string(120)"
+                "field=route_id:string(80)&field=route_name:string(120)&field=vessel_type:string(40)"
             ),
         },
         "ships": {
@@ -51,6 +49,8 @@ class LayerManager:
                 "&field=speed:double"
                 "&field=size:double"
                 "&field=revision:integer"
+                "&field=alive:integer"
+                "&field=species:string(80)"
             ),
         },
         "collisions": {
@@ -79,6 +79,15 @@ class LayerManager:
         self.cetacean_fids = {}
         self.collision_fids = {}
 
+        # Instrumentation agrégée, consommée par le contrôleur toutes les ~5 s.
+        # Cache les indices des champs : indexFromName() est coûteux lorsqu'il
+        # est invoqué plusieurs fois pour chacune des ~2 500 entités par lot.
+        self.field_indexes = {}
+        # État attributaire/géométrique local pour éviter les écritures provider
+        # lorsque une valeur n'a pas changé entre deux lots.
+        self.entity_attribute_cache = {"ships": {}, "cetaceans": {}}
+        self.entity_coordinate_cache = {"ships": {}, "cetaceans": {}}
+
     # ---------------------------------------------------------
     # INITIALISATION
     # ---------------------------------------------------------
@@ -94,6 +103,7 @@ class LayerManager:
             if layer is None:
                 layer = self._createLayer(role, definition)
 
+            self._ensureOptionalFields(role, layer)
             layers[role] = layer
 
         self.routes_layer = layers["routes"]
@@ -115,14 +125,35 @@ class LayerManager:
 
         return None
 
+    @staticmethod
+    def _ensureOptionalFields(role, layer):
+        """Ajoute les champs récents aux couches mémoire déjà présentes."""
+        additions = {
+            "routes": [("vessel_type", QVariant.String, 40)],
+            "cetaceans": [
+                ("alive", QVariant.Int, 0),
+                ("species", QVariant.String, 80),
+            ],
+        }.get(role, [])
+        missing = [
+            QgsField(name, field_type, len=length)
+            if length
+            else QgsField(name, field_type)
+            for name, field_type, length in additions
+            if layer.fields().indexFromName(name) < 0
+        ]
+        if missing:
+            provider = layer.dataProvider()
+            if not provider.addAttributes(missing):
+                raise RuntimeError(
+                    f"Impossible d'ajouter des champs à la couche {role}"
+                )
+            layer.updateFields()
+
     def _createLayer(self, role, definition):
         """Crée une couche mémoire EPSG:4326."""
 
-        uri = (
-            f"{definition['geometry']}?"
-            f"crs=EPSG:4326&"
-            f"{definition['fields']}"
-        )
+        uri = f"{definition['geometry']}?crs=EPSG:4326&{definition['fields']}"
 
         layer = QgsVectorLayer(
             uri,
@@ -131,9 +162,7 @@ class LayerManager:
         )
 
         if not layer.isValid():
-            raise RuntimeError(
-                f"Impossible de créer la couche {role}"
-            )
+            raise RuntimeError(f"Impossible de créer la couche {role}")
 
         layer.setCustomProperty(self.PROPERTY_KEY, role)
 
@@ -162,6 +191,31 @@ class LayerManager:
             self.collisions_layer,
             "event_id",
         )
+
+        self.entity_attribute_cache = {"ships": {}, "cetaceans": {}}
+        self.entity_coordinate_cache = {"ships": {}, "cetaceans": {}}
+        for role, layer in (
+            ("ships", self.ships_layer),
+            ("cetaceans", self.cetaceans_layer),
+        ):
+            fields = self.field_indexes.get(role)
+            if fields is None:
+                fields = {field.name(): i for i, field in enumerate(layer.fields())}
+                self.field_indexes[role] = fields
+            for feature in layer.getFeatures():
+                identifier = str(feature["entity_id"] or "")
+                if not identifier:
+                    continue
+                self.entity_attribute_cache[role][identifier] = {
+                    name: feature[name] for name in fields
+                }
+                geometry = feature.geometry()
+                if geometry and not geometry.isEmpty() and geometry.type() == 0:
+                    point = geometry.asPoint()
+                    self.entity_coordinate_cache[role][identifier] = (
+                        point.x(),
+                        point.y(),
+                    )
 
     @staticmethod
     def _buildIndex(layer, field_name):
@@ -218,23 +272,93 @@ class LayerManager:
             feature = QgsFeature(self.routes_layer.fields())
 
             feature.setAttribute("route_id", route["id"])
-            feature.setAttribute("route_name", route["name"])
+            feature.setAttribute("route_name", route.get("name", route["id"]))
+            if self.routes_layer.fields().indexFromName("vessel_type") >= 0:
+                feature.setAttribute("vessel_type", route.get("vessel_type"))
 
-            feature.setGeometry(
-                QgsGeometry.fromPolylineXY(points)
-            )
+            feature.setGeometry(QgsGeometry.fromPolylineXY(points))
 
             features.append(feature)
 
         if features:
-            success, _ = self.routes_layer.dataProvider().addFeatures(
-                features
-            )
+            success, _ = self.routes_layer.dataProvider().addFeatures(features)
 
             if not success:
                 raise RuntimeError("Erreur lors du chargement des routes")
 
             self.routes_layer.updateExtents()
+
+    def showRouteAlternative(self, route_key):
+        """
+        Affiche une route alternative si le snapshot Go contient son identifiant.
+
+        Les identifiants attendus sont route_A / route_B / route_C (ou A / B / C).
+        Le serveur actuel fournit des routes métier telles que cargo_01 :
+        aucune correspondance A/B/C n'est donc supposée arbitrairement.
+        """
+        if self.routes_layer is None or not self.routes_layer.isValid():
+            return False
+
+        key = str(route_key).upper()
+        candidates = {key, f"route_{key}", f"Route {key}"}
+        match = None
+        for feature in self.routes_layer.getFeatures():
+            route_id = str(feature["route_id"] or "")
+            route_name = str(feature["route_name"] or "")
+            if route_id in candidates or route_name in candidates:
+                match = route_id or route_name
+                break
+
+        if match is None:
+            # Ne pas laisser un ancien filtre actif lorsqu'une route demandée
+            # n'existe pas dans le snapshot courant.
+            self.showAllRoutes()
+            return False
+
+        escaped = match.replace("'", "''")
+        self.routes_layer.setSubsetString(
+            f"\"route_id\" = '{escaped}' OR \"route_name\" = '{escaped}'"
+        )
+        self.routes_layer.triggerRepaint()
+        return True
+
+    def showAllRoutes(self):
+        if self.routes_layer is not None and self.routes_layer.isValid():
+            self.routes_layer.setSubsetString("")
+            self.routes_layer.triggerRepaint()
+
+    def clearCollisionLayer(self):
+        """Vide uniquement les événements de collision, par exemple après restart."""
+        if self.collisions_layer is None or not self.collisions_layer.isValid():
+            self.collision_fids.clear()
+            return
+        fids = [feature.id() for feature in self.collisions_layer.getFeatures()]
+        if fids and not self.collisions_layer.dataProvider().deleteFeatures(fids):
+            raise RuntimeError("Impossible de vider la couche des collisions")
+        self.collision_fids.clear()
+        self.collisions_layer.updateExtents()
+        self.collisions_layer.triggerRepaint()
+
+    def countFatalCollisions(self):
+        if self.collisions_layer is None or not self.collisions_layer.isValid():
+            return 0
+        return sum(
+            1
+            for feature in self.collisions_layer.getFeatures()
+            if bool(feature["fatal"])
+        )
+
+    # ---------------------------------------------------------
+    # INSTRUMENTATION DE PERFORMANCE
+    # ---------------------------------------------------------
+
+    def _recordLayerOperation(self, role, operation, elapsed_ms, feature_count=0):
+        """Instrumentation désactivée : aucune collecte de métriques."""
+        return None
+
+    def consumePerformanceMetrics(self):
+        """Compatibilité interne; aucune métrique n'est collectée."""
+        return {}
 
     # ---------------------------------------------------------
     # ENTITES DYNAMIQUES
@@ -252,9 +376,7 @@ class LayerManager:
         if entity_type.startswith("cetacean"):
             return "cetaceans"
 
-        raise ValueError(
-            f"Type d'entité inconnu : {entity_type}"
-        )
+        raise ValueError(f"Type d'entité inconnu : {entity_type}")
 
     @staticmethod
     def _getPointGeometry(coordinates):
@@ -263,9 +385,7 @@ class LayerManager:
         longitude = float(coordinates["longitude"])
         latitude = float(coordinates["latitude"])
 
-        return QgsGeometry.fromPointXY(
-            QgsPointXY(longitude, latitude)
-        )
+        return QgsGeometry.fromPointXY(QgsPointXY(longitude, latitude))
 
     def addOrUpdateEntities(self, entities):
         """
@@ -283,6 +403,13 @@ class LayerManager:
             "ships": self.ship_fids,
             "cetaceans": self.cetacean_fids,
         }
+
+        for role, layer in providers.items():
+            if role not in self.field_indexes:
+                self.field_indexes[role] = {
+                    field.name(): field_index
+                    for field_index, field in enumerate(layer.fields())
+                }
 
         new_features = {
             "ships": [],
@@ -303,6 +430,8 @@ class LayerManager:
             "ships": {},
             "cetaceans": {},
         }
+        geometry_cache_changes = {"ships": {}, "cetaceans": {}}
+        attribute_cache_changes = {"ships": {}, "cetaceans": {}}
 
         for entity in entities:
             role = self._getEntityLayer(entity)
@@ -310,17 +439,12 @@ class LayerManager:
             layer = providers[role]
             index = indexes[role]
 
-            identifier = str(
-                entity.get("id", entity.get("entity_id", ""))
-            )
+            identifier = str(entity.get("id", entity.get("entity_id", "")))
 
             if not identifier:
                 raise ValueError("Identifiant d'entité absent")
 
-            geometry = self._getPointGeometry(
-                entity["coordinates"]
-            )
-
+            geometry = self._getPointGeometry(entity["coordinates"])
             extra = entity.get("extra", {})
 
             values = {
@@ -335,18 +459,35 @@ class LayerManager:
                 values["length"] = extra.get("length")
             else:
                 values["size"] = extra.get("size")
+                values["alive"] = int(bool(extra.get("alive", True)))
+                values["species"] = extra.get("species")
 
             if identifier in index:
                 fid = index[identifier]
+                coordinates_key = (
+                    float(entity["coordinates"]["longitude"]),
+                    float(entity["coordinates"]["latitude"]),
+                )
+                if (
+                    self.entity_coordinate_cache[role].get(identifier)
+                    != coordinates_key
+                ):
+                    geometry_changes[role][fid] = geometry
+                    geometry_cache_changes[role][fid] = (identifier, coordinates_key)
 
-                geometry_changes[role][fid] = geometry
-
-                attribute_changes[role][fid] = {
-                    layer.fields().indexFromName(name): value
+                field_indexes = self.field_indexes[role]
+                cached_values = self.entity_attribute_cache[role].get(identifier, {})
+                changed_values = {
+                    name: value
                     for name, value in values.items()
-                    if layer.fields().indexFromName(name) >= 0
+                    if name in field_indexes and cached_values.get(name) != value
                 }
-
+                if changed_values:
+                    attribute_changes[role][fid] = {
+                        field_indexes[name]: value
+                        for name, value in changed_values.items()
+                    }
+                    attribute_cache_changes[role][fid] = (identifier, changed_values)
             else:
                 feature = QgsFeature(layer.fields())
 
@@ -363,39 +504,46 @@ class LayerManager:
             provider = layer.dataProvider()
 
             if geometry_changes[role]:
-                success = provider.changeGeometryValues(
-                    geometry_changes[role]
-                )
+                success = provider.changeGeometryValues(geometry_changes[role])
 
                 if not success:
-                    raise RuntimeError(
-                        f"Erreur géométrique sur la couche {role}"
-                    )
+                    raise RuntimeError(f"Erreur géométrique sur la couche {role}")
+                for identifier, coordinates_key in geometry_cache_changes[
+                    role
+                ].values():
+                    self.entity_coordinate_cache[role][identifier] = coordinates_key
 
             if attribute_changes[role]:
-                success = provider.changeAttributeValues(
-                    attribute_changes[role]
-                )
+                success = provider.changeAttributeValues(attribute_changes[role])
 
                 if not success:
-                    raise RuntimeError(
-                        f"Erreur attributaire sur la couche {role}"
+                    raise RuntimeError(f"Erreur attributaire sur la couche {role}")
+                for identifier, changed_values in attribute_cache_changes[
+                    role
+                ].values():
+                    self.entity_attribute_cache[role].setdefault(identifier, {}).update(
+                        changed_values
                     )
 
             # Ajout groupé des nouvelles features
             if new_features[role]:
-                success, added_features = provider.addFeatures(
-                    new_features[role]
-                )
+                success, added_features = provider.addFeatures(new_features[role])
 
                 if not success:
-                    raise RuntimeError(
-                        f"Impossible d'ajouter des entités à {role}"
-                    )
+                    raise RuntimeError(f"Impossible d'ajouter des entités à {role}")
 
                 for feature in added_features:
                     identifier = str(feature["entity_id"])
                     indexes[role][identifier] = feature.id()
+                    self.entity_attribute_cache[role][identifier] = {
+                        name: feature[name] for name in self.field_indexes[role]
+                    }
+                    geometry = feature.geometry()
+                    point = geometry.asPoint()
+                    self.entity_coordinate_cache[role][identifier] = (
+                        point.x(),
+                        point.y(),
+                    )
 
             if geometry_changes[role] or new_features[role]:
                 layer.updateExtents()
@@ -415,7 +563,10 @@ class LayerManager:
             fids = []
 
             for identifier in identifiers:
-                fid = index.pop(str(identifier), None)
+                entity_id = str(identifier)
+                fid = index.pop(entity_id, None)
+                self.entity_attribute_cache[role].pop(entity_id, None)
+                self.entity_coordinate_cache[role].pop(entity_id, None)
 
                 if fid is not None:
                     fids.append(fid)
@@ -424,9 +575,7 @@ class LayerManager:
                 success = layer.dataProvider().deleteFeatures(fids)
 
                 if not success:
-                    raise RuntimeError(
-                        f"Erreur lors de la suppression dans {role}"
-                    )
+                    raise RuntimeError(f"Erreur lors de la suppression dans {role}")
 
                 layer.updateExtents()
                 layer.triggerRepaint()
@@ -441,9 +590,7 @@ class LayerManager:
         features = []
 
         for event in events:
-            identifier = str(
-                event.get("event_id", event.get("id", ""))
-            )
+            identifier = str(event.get("event_id", event.get("id", "")))
 
             if not identifier:
                 raise ValueError("Identifiant de collision absent")
@@ -468,23 +615,17 @@ class LayerManager:
                 int(bool(event.get("fatal", False))),
             )
 
-            feature.setGeometry(
-                self._getPointGeometry(event["coordinates"])
-            )
+            feature.setGeometry(self._getPointGeometry(event["coordinates"]))
 
             features.append(feature)
 
         if features:
-            success, added_features = (
-                self.collisions_layer.dataProvider().addFeatures(
-                    features
-                )
+            success, added_features = self.collisions_layer.dataProvider().addFeatures(
+                features
             )
 
             if not success:
-                raise RuntimeError(
-                    "Impossible d'ajouter les collisions"
-                )
+                raise RuntimeError("Impossible d'ajouter les collisions")
 
             for feature in added_features:
                 identifier = str(feature["event_id"])
@@ -506,6 +647,12 @@ class LayerManager:
 
         entities = snapshot.get("entities", [])
 
+        # Les routes sont statiques : elles sont chargées depuis le snapshot
+        # initial si elles ne sont pas déjà présentes dans la couche.
+        routes = snapshot.get("routes", [])
+        if routes:
+            self.loadRoutes(routes)
+
         expected_ids = {
             "ships": set(),
             "cetaceans": set(),
@@ -513,16 +660,12 @@ class LayerManager:
 
         for entity in entities:
             role = self._getEntityLayer(entity)
-            identifier = str(
-                entity.get("id", entity.get("entity_id", ""))
-            )
+            identifier = str(entity.get("id", entity.get("entity_id", "")))
 
             if identifier:
                 expected_ids[role].add(identifier)
 
-        obsolete_ids = (
-            set(self.ship_fids) - expected_ids["ships"]
-        ) | (
+        obsolete_ids = (set(self.ship_fids) - expected_ids["ships"]) | (
             set(self.cetacean_fids) - expected_ids["cetaceans"]
         )
 
@@ -539,17 +682,11 @@ class LayerManager:
         if snapshot is not None:
             self.reconcileSnapshot(snapshot)
 
-        self.addOrUpdateEntities(
-            batch.get("entities", [])
-        )
+        self.addOrUpdateEntities(batch.get("entities", []))
 
-        self.deleteEntities(
-            batch.get("deletions", [])
-        )
+        self.deleteEntities(batch.get("deletions", []))
 
-        self.addCollisions(
-            batch.get("collisions", [])
-        )
+        self.addCollisions(batch.get("collisions", []))
 
     # ---------------------------------------------------------
     # REINITIALISATION
@@ -570,18 +707,13 @@ class LayerManager:
             if layer is None:
                 continue
 
-            fids = [
-                feature.id()
-                for feature in layer.getFeatures()
-            ]
+            fids = [feature.id() for feature in layer.getFeatures()]
 
             if fids:
                 success = layer.dataProvider().deleteFeatures(fids)
 
                 if not success:
-                    raise RuntimeError(
-                        f"Impossible de vider la couche {layer.name()}"
-                    )
+                    raise RuntimeError(f"Impossible de vider la couche {layer.name()}")
 
             index.clear()
             layer.updateExtents()
@@ -607,20 +739,13 @@ class LayerManager:
             if layer is None or not layer.isValid():
                 continue
 
-            feature_ids = [
-                feature.id()
-                for feature in layer.getFeatures()
-            ]
+            feature_ids = [feature.id() for feature in layer.getFeatures()]
 
             if feature_ids:
-                success = layer.dataProvider().deleteFeatures(
-                    feature_ids
-                )
+                success = layer.dataProvider().deleteFeatures(feature_ids)
 
                 if not success:
-                    raise RuntimeError(
-                        f"Impossible de vider la couche {layer.name()}"
-                    )
+                    raise RuntimeError(f"Impossible de vider la couche {layer.name()}")
 
             layer.updateExtents()
             layer.triggerRepaint()

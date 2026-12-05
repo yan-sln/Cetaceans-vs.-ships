@@ -31,3 +31,8 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Sorties de la simulation (server/cmd/batch)
+server/*.csv
+server/*.asc
+server/*.prj

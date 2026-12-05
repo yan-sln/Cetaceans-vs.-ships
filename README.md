@@ -79,7 +79,7 @@ Les résultats constitueront une base d'aide à l'analyse des mesures de préven
 
 ```text
 Cetaceans-vs.-ships/
-├── plugin-qgis/                 # Plugin Python / PyQGIS intégré à QGIS
+├── plugin-qgis/                  # Plugin Python / PyQGIS intégré à QGIS
 │   ├── controllers/              # Contrôle des interactions et des échanges avec le serveur
 │   ├── resources/                # Ressources du plugin, dont l'icône
 │   ├── services/                 # Services applicatifs et communication
@@ -106,12 +106,24 @@ Cetaceans-vs.-ships/
 └── README.md                     # Présentation générale du projet
 ```
 
-Le plugin QGIS fournit l'interface qui contrôle la simulation. Les dossiers `ui/`, `controllers/` et `services/` sont les emplacements des différentes parties du plugin ; `resources/` contient actuellement son icône. Le serveur Go est destiné à porter le moteur de simulation, tandis que le contrat OpenAPI décrit son interface REST. La documentation d'architecture précise la séparation des responsabilités et les échanges entre ces composants.
-
-Certains dossiers, notamment `server/cmd/` et `docs/user-guide/`, sont encore des emplacements de travail et peuvent être vides.
+Le plugin QGIS fournit l'interface qui contrôle la simulation. Les dossiers `ui/`, `controllers/` et `services/` sont les emplacements des différentes parties du plugin ; `resources/` contient actuellement son icône. Le serveur Go porte le moteur de simulation (une goroutine par agent, données réelles des Canaries), tandis que le contrat OpenAPI décrit son interface REST et ses messages WebSocket. La documentation d'architecture précise la séparation des responsabilités et les échanges entre ces composants.
 
 ### README des composants
 
 - [README du plugin QGIS](plugin-qgis/README.md) : installation de l'environnement Python et commandes de vérification.
-- [README du serveur Go](server/README.md) : informations de démarrage du module Go.
+- [README du serveur Go](server/README.md) : lancement du serveur et du calcul en lot, organisation du moteur, résultats de référence.
+- [Modèle des agents et de collision](docs/architecture/modele_agents_collision.md) : formules, agents, boucle de simulation, choix et limites du modèle.
+- [Sources des paramètres](docs/sources/SOURCES.md) : référence de chaque paramètre biologique et réglementaire.
 - [Documentation d'architecture](docs/architecture/README.md) : rôles du serveur, du plugin et de QGIS, ainsi que les échanges REST et WebSocket.
+
+
+### Build the QGis extension
+
+Pour un souci de simplicité, le plugin peut être directement généré à l'aide du fichier `run.sh`.
+
+```bash
+# Rend le fichier exécutable
+chmod +x run.sh
+# L'exécute
+./run.sh
+```

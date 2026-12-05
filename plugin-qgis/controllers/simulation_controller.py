@@ -1,18 +1,22 @@
-# -*- coding: utf-8 -*-
+import time
 
-from qgis.PyQt.QtCore import QObject, QTimer
 from qgis.core import (
+    Qgis,
     QgsCoordinateTransform,
+    QgsMessageLog,
     QgsProject,
     QgsRectangle,
 )
+from qgis.PyQt.QtCore import QObject, QTimer
 
 from ..services.entity_updater import EntityUpdater
-from ..services.mock_go_client import MockGoClient
+from ..services.http_client import HttpClient
+from ..services.server_manager import ServerManager
+from ..services.websocket_client import WebSocketClient
 
 
 class SimulationController(QObject):
-    """Coordonne le moteur, les données reçues et les couches QGIS."""
+    """Coordonne le moteur, les communications et les couches QGIS."""
 
     def __init__(self, layer_manager, dock, iface, parent=None):
         super().__init__(parent)
@@ -21,147 +25,478 @@ class SimulationController(QObject):
         self.dock = dock
         self.iface = iface
 
-        self.client = MockGoClient(self)
-        self.entity_updater = EntityUpdater()
+        # Gestion du processus Go.
+        self.server_manager = ServerManager(self)
+
+        # Communication REST.
+        self.http_client = HttpClient(parent=self)
 
         self.server_started = False
+        self.api_ready = False
+        self.health_request_pending = False
 
+        # Temps réel écoulé pendant les périodes où le moteur tourne.
+        self.real_elapsed_seconds = 0.0
+        self.running_since = None
+        self.current_state = "ready"
+        self.last_simulation_time = 0.0
+        self.last_snapshot_time = None
+        self.confirmed_ship_speed = 0.0
+        self.pending_ship_speed = None
+        self.has_server_statistics = False
+
+        # Communication WebSocket.
+        self.websocket_client = WebSocketClient(self)
+
+        self.websocket_client.connected.connect(self.handle_websocket_connected)
+
+        self.websocket_client.disconnected.connect(self.handle_websocket_disconnected)
+
+        self.websocket_client.messageReceived.connect(self.handle_websocket_message)
+
+        self.websocket_client.errorOccurred.connect(self.log_websocket_error)
+
+        # Réception des événements WebSocket.
+        self.entity_updater = EntityUpdater()
+
+        # Signaux du processus Go.
+        self.server_manager.processStarted.connect(self.handle_server_started)
+        self.server_manager.processFinished.connect(self.handle_server_finished)
+        self.server_manager.statusChanged.connect(self.dock.updateSimulationStatus)
+        self.server_manager.standardOutputReceived.connect(self.log_server_output)
+        self.server_manager.standardErrorReceived.connect(self.log_server_error)
+
+        # Signaux REST.
+        self.http_client.healthReceived.connect(self.handle_health_response)
+        self.http_client.commandSucceeded.connect(self.handle_command_success)
+        self.http_client.requestFailed.connect(self.handle_request_error)
+
+        # Vérification périodique de l'API.
+        self.health_timer = QTimer(self)
+        self.health_timer.setInterval(2000)
+        self.health_timer.timeout.connect(self.check_api_health)
+
+        # Actualisation des données QGIS.
         self.refresh_timer = QTimer(self)
         self.refresh_timer.setInterval(100)
-        self.refresh_timer.timeout.connect(
-            self.flush_pending_updates
-        )
+        self.refresh_timer.timeout.connect(self.flush_pending_updates)
 
-        self.client.messageReceived.connect(
-            self.handle_message
-        )
-        self.simulation_state = "stopped"
+        self.clock_timer = QTimer(self)
+        self.clock_timer.setInterval(1000)
+        self.clock_timer.timeout.connect(self.update_runtime_clock)
+        self.clock_timer.start()
 
-        self.client.statusChanged.connect(
-            self.handle_status_changed
-        )
-
-        self.dock.serverStartRequested.connect(
-            self.start_server
-        )
-        self.dock.startRequested.connect(
-            self.start_simulation
-        )
-        self.dock.pauseRequested.connect(
-            self.pause_simulation
-        )
-        self.dock.resumeRequested.connect(
-            self.resume_simulation
-        )
-        self.dock.restartRequested.connect(
-            self.restart_simulation
-        )
+        # Signaux de l'interface.
+        self.dock.serverStartRequested.connect(self.start_server)
+        self.dock.startRequested.connect(self.start_simulation)
+        self.dock.pauseRequested.connect(self.pause_simulation)
+        self.dock.resumeRequested.connect(self.resume_simulation)
+        self.dock.restartRequested.connect(self.restart_simulation)
+        self.dock.speedChanged.connect(self.change_ship_speed)
+        self.dock.routeSelected.connect(self.select_route_for_display)
 
     def initialize(self):
-        """Aucune couche ni connexion créée au chargement du plugin."""
+        """Aucune connexion ni couche créée au chargement du plugin."""
         pass
 
+    # ---------------------------------------------------------
+    # PROCESSUS GO
+    # ---------------------------------------------------------
+
     def start_server(self):
-        """Démarre le mock et prépare les couches QGIS."""
+        """Prépare les couches puis lance Go."""
 
         if self.server_started:
             return
 
-        # Création des quatre couches.
-        layers = self.layer_manager.initializeLayers()
-        self.dock.updateLayerStatus(layers)
+        try:
+            layers = self.layer_manager.initializeLayers()
+            self.dock.updateLayerStatus(layers)
+            self.update_entity_counts()
 
-        # Préparation du rafraîchissement à 10 Hz.
-        self.refresh_timer.start()
+        except Exception as error:
+            self.dock.updateSimulationStatus(
+                f"Erreur d'initialisation des couches : {error}"
+            )
+            return
 
-        # Connexion au mock et réception du snapshot initial.
-        self.client.connect_mock()
+        if not self.server_manager.start():
+            self.dock.updateSimulationStatus("Impossible de démarrer le serveur Go")
 
+    def handle_server_started(self):
         self.server_started = True
+        self.api_ready = False
+        self.health_request_pending = False
+
         self.dock.setServerStarted(True)
+        self.dock.setApiReady(False)
+        self.dock.updateSimulationStatus("Processus Go démarré - API en attente")
+        self.dock.updateStatistics(0, 0)
+        self.dock.updateTimes(0, "0 s")
+        self.dock.setSpeedLimit(0)
 
-        # Appliquer immédiatement les entités initiales.
-        self.flush_pending_updates()
+        # Premier contrôle immédiat, puis toutes les 2 secondes.
+        self.health_timer.start()
+        QTimer.singleShot(0, self.check_api_health)
 
-        # Centrer la carte sur les entités reçues.
-        self.zoom_to_entities()
+    def handle_server_finished(self, exit_code, exit_status):
+        self.health_timer.stop()
+        self._stop_runtime_clock()
+
+        self.websocket_client.disconnect_from_server()
+        self.refresh_timer.stop()
+
+        self.server_started = False
+        self.api_ready = False
+        self.health_request_pending = False
+
+        self.dock.setServerStarted(False)
+        self.dock.setApiReady(False)
+        self.dock.updateSimulationStatus(f"Serveur arrêté (code {exit_code})")
+
+    # ---------------------------------------------------------
+    # COMMUNICATION REST
+    # ---------------------------------------------------------
+
+    def check_api_health(self):
+        """Vérifie que l'API Go répond."""
+
+        if not self.server_started:
+            return
+
+        if self.health_request_pending:
+            return
+
+        self.health_request_pending = True
+        self.http_client.get_health()
+
+    def handle_health_response(self, data):
+        self.health_request_pending = False
+
+        if data.get("status") != "ready":
+            return
+
+        if not self.api_ready:
+            self.api_ready = True
+
+            self.dock.setApiReady(True)
+
+            self.log_info("API Go disponible")
+
+        if (
+            not self.websocket_client.is_connected
+            and not self.websocket_client.is_connecting
+        ):
+            self.websocket_client.connect_to_server()
+
+        state = data.get("simulation_state", "ready")
+        simulation_time = data.get("simulation_time", 0)
+
+        self.update_simulation_state(
+            state,
+            simulation_time,
+        )
+
+        # Pris en charge si /health expose ce champ (évolution Go proposée).
+        speed_limit = data.get("ship_speed_limit_kn")
+        if speed_limit is not None and self.pending_ship_speed is None:
+            try:
+                self.confirmed_ship_speed = float(speed_limit)
+                self.dock.setSpeedLimit(self.confirmed_ship_speed)
+            except (TypeError, ValueError):
+                self.log_error("Valeur ship_speed_limit_kn invalide dans /health")
+
+    def handle_command_success(self, path, data):
+        """Traite la confirmation d'une commande REST."""
+
+        message = data.get("message", "Commande exécutée")
+
+        self.log_info(f"{path} : {message}")
+
+        # Mise à jour immédiate de l'interface après confirmation.
+        if path == "/simulation/start":
+            self.update_simulation_state("running")
+
+        elif path == "/simulation/pause":
+            self.update_simulation_state("paused")
+
+        elif path == "/simulation/resume":
+            self.update_simulation_state("running")
+
+        elif path == "/simulation/restart":
+            self._reset_runtime_clock()
+            self.has_server_statistics = False
+            self.dock.updateStatistics(0, 0)
+            # On conserve l'ancien temps jusqu'au snapshot du nouveau monde :
+            # il permet de détecter le reset et d'effacer les anciennes collisions.
+            self.update_simulation_state("ready")
+
+        elif path == "/simulation/parameters/ship_speed":
+            if self.pending_ship_speed is not None:
+                self.confirmed_ship_speed = self.pending_ship_speed
+                self.dock.setSpeedLimit(self.confirmed_ship_speed)
+                self.pending_ship_speed = None
+
+    def handle_request_error(self, path, message):
+        """Traite les erreurs HTTP."""
+
+        if path == "/health":
+            self.health_request_pending = False
+
+            # Pendant le démarrage, on attend simplement le serveur.
+            if not self.api_ready:
+                return
+
+            self.api_ready = False
+            self.dock.setApiReady(False)
+            self.dock.updateSimulationStatus(
+                "API Go indisponible - nouvelle tentative..."
+            )
+
+        if path == "/simulation/parameters/ship_speed":
+            self.pending_ship_speed = None
+            self.dock.setSpeedLimit(self.confirmed_ship_speed)
+            self.dock.setSpeedError(message)
+
+        self.log_error(f"Erreur REST {path} : {message}")
+
+    def start_simulation(self):
+        if self.server_started and self.api_ready:
+            self.http_client.start()
+
+    def pause_simulation(self):
+        if self.server_started and self.api_ready:
+            self.http_client.pause()
+
+    def resume_simulation(self):
+        if self.server_started and self.api_ready:
+            self.http_client.resume()
+
+    def restart_simulation(self):
+        if self.server_started and self.api_ready:
+            self.http_client.restart()
+
+    def update_parameter(self, name, value):
+        """Envoie un paramètre au moteur Go."""
+
+        if not self.server_started or not self.api_ready:
+            return
+
+        self.http_client.set_parameter(name, value)
+
+    # ---------------------------------------------------------
+    # ETAT DE LA SIMULATION
+    # ---------------------------------------------------------
+
+    @staticmethod
+    def format_simulated_time(seconds):
+        """Le serveur exprime le temps simulé en secondes (un pas = 60 s)."""
+        total = max(0, int(float(seconds or 0)))
+        days, remainder = divmod(total, 86400)
+        if days:
+            hours, remainder = divmod(remainder, 3600)
+            minutes = remainder // 60
+            return f"{days} j {hours:02d} h {minutes:02d} min"
+        hours, remainder = divmod(total, 3600)
+        minutes, seconds_left = divmod(remainder, 60)
+        if hours:
+            return f"{hours:02d} h {minutes:02d} min"
+        if minutes:
+            return f"{minutes:02d} min {seconds_left:02d} s"
+        return f"{seconds_left} s"
+
+    def _stop_runtime_clock(self):
+        if self.running_since is not None:
+            self.real_elapsed_seconds += max(0.0, time.monotonic() - self.running_since)
+            self.running_since = None
+        self.update_runtime_clock()
+
+    def _reset_runtime_clock(self):
+        self.real_elapsed_seconds = 0.0
+        self.running_since = None
+        self.update_runtime_clock()
+
+    def update_runtime_clock(self):
+        elapsed = self.real_elapsed_seconds
+        if self.running_since is not None:
+            elapsed += max(0.0, time.monotonic() - self.running_since)
+        self.dock.updateTimes(
+            elapsed,
+            self.format_simulated_time(self.last_simulation_time),
+        )
+
+    def update_simulation_state(self, state, simulation_time=None):
+        state = state or self.current_state
+        if state == "running":
+            if self.running_since is None:
+                self.running_since = time.monotonic()
+        else:
+            self._stop_runtime_clock()
+
+        self.current_state = state
+        if simulation_time is not None:
+            self.last_simulation_time = float(simulation_time)
+
+        labels = {
+            "ready": "Simulation prête",
+            "running": "Simulation en cours",
+            "paused": "Simulation en pause",
+            "stopped": "Simulation arrêtée",
+            "finished": "Simulation terminée",
+        }
+        message = labels.get(state, f"État de la simulation : {state}")
+        self.dock.updateSimulationState(state, message)
+        self.update_runtime_clock()
+
+    def update_statistics(self, statistics):
+        if not isinstance(statistics, dict):
+            return
+        total = statistics.get("total", {})
+        if isinstance(total, dict):
+            self.dock.updateStatistics(
+                total.get("collisions", 0),
+                total.get("deaths", 0),
+                total.get("expected_collisions"),
+                total.get("expected_deaths"),
+            )
+            self.has_server_statistics = True
+
+        speed = statistics.get("ship_speed_limit_kn")
+        if speed is not None and self.pending_ship_speed is None:
+            try:
+                self.confirmed_ship_speed = float(speed)
+                self.dock.setSpeedLimit(self.confirmed_ship_speed)
+            except (TypeError, ValueError):
+                self.log_error("Valeur ship_speed_limit_kn invalide")
+
+    def change_ship_speed(self, speed_knots):
+        if not self.server_started or not self.api_ready:
+            self.dock.setSpeedLimit(self.confirmed_ship_speed)
+            return
+        if self.pending_ship_speed is not None:
+            return
+        self.pending_ship_speed = float(speed_knots)
+        self.dock.setSpeedPending(self.pending_ship_speed)
+        self.update_parameter("ship_speed", self.pending_ship_speed)
+
+    def select_route_for_display(self, route_key):
+        try:
+            visible = self.layer_manager.showRouteAlternative(route_key)
+        except Exception as error:
+            self.log_error(f"Impossible d'afficher la route {route_key} : {error}")
+            return
+
+        if visible:
+            self.dock.setRouteMessage(f"Affichage de la route {route_key}")
+        else:
+            self.dock.setRouteMessage(
+                f"Route {route_key} absente du snapshot Go "
+                "(identifiants A/B/C attendus)"
+            )
 
     def handle_message(self, message):
+        """Transmet le message reçu à l'agrégateur de mises à jour."""
         self.entity_updater.enqueue_message(message)
 
     def flush_pending_updates(self):
+        """Applique les mises à jour en attente aux couches QGIS."""
         if not self.entity_updater.has_pending_updates():
             return
 
-        batch = self.entity_updater.take_pending_batch()
-        self.layer_manager.applyBatch(batch)
+        batch = self.entity_updater.get_pending_batch()
 
-    def start_simulation(self):
-        if not self.server_started:
-            return
+        try:
+            self.layer_manager.applyBatch(batch)
 
-        if self.simulation_state != "ready":
-            return
+            # Les données ne sont appliquées qu'après une application réussie.
+            self.entity_updater.acknowledge_batch()
+            self.update_entity_counts()
+            if not self.has_server_statistics:
+                self.dock.updateStatistics(
+                    self.layer_manager.collisions_layer.featureCount(),
+                    self.layer_manager.countFatalCollisions(),
+                )
+        except Exception as error:
+            # Le lot reste en attente et sera retenté au prochain tick.
+            self.log_error(f"Erreur de mise à jour des couches : {error}")
 
-        self.client.start_simulation()
+    def update_entity_counts(self):
+        """Lit les compteurs des couches mémoire après une mise à jour."""
+        layers = {
+            "routes": self.layer_manager.routes_layer,
+            "ships": self.layer_manager.ships_layer,
+            "cetaceans": self.layer_manager.cetaceans_layer,
+            "collisions": self.layer_manager.collisions_layer,
+        }
+        counts = {
+            name: layer.featureCount()
+            for name, layer in layers.items()
+            if layer is not None and layer.isValid()
+        }
+        self.dock.updateEntityCounts(counts)
 
+    # ---------------------------------------------------------
+    # JOURNAL QGIS
+    # ---------------------------------------------------------
 
-    def pause_simulation(self):
-        if not self.server_started:
-            return
+    def log_info(self, message):
+        QgsMessageLog.logMessage(
+            message,
+            "Cetaceans vs Ships",
+            Qgis.Info,
+        )
 
-        if self.simulation_state != "running":
-            return
+    def log_error(self, message):
+        QgsMessageLog.logMessage(
+            message,
+            "Cetaceans vs Ships",
+            Qgis.Warning,
+        )
 
-        self.client.pause_simulation()
+    def log_server_output(self, message):
+        for line in message.splitlines():
+            line = line.strip()
 
+            if line:
+                QgsMessageLog.logMessage(
+                    line,
+                    "Cetaceans vs Ships - Go",
+                    Qgis.Info,
+                )
 
-    def resume_simulation(self):
-        if not self.server_started:
-            return
+    def log_server_error(self, message):
+        for line in message.splitlines():
+            line = line.strip()
 
-        if self.simulation_state != "paused":
-            return
+            if line:
+                QgsMessageLog.logMessage(
+                    line,
+                    "Cetaceans vs Ships - Go",
+                    Qgis.Warning,
+                )
 
-        self.client.resume_simulation()
-
-
-    def restart_simulation(self):
-        if not self.server_started:
-            return
-
-        # Arrêter le mouvement uniquement si nécessaire.
-        if self.simulation_state == "running":
-            self.client.pause_simulation()
-
-        # Supprimer les messages qui n'ont pas encore été appliqués.
-        self.entity_updater.clear()
-
-        # Vider les quatre couches, routes comprises.
-        self.layer_manager.clearAllLayers()
-
-        # Réinitialiser le mock.
-        # Le snapshot sera envoyé au prochain démarrage.
-        self.client.restart_simulation()
-
-    def update_parameter(self, name, value):
-        if self.server_started:
-            self.client.set_parameter(name, value)
+    # ---------------------------------------------------------
+    # FERMETURE
+    # ---------------------------------------------------------
 
     def shutdown(self):
+        self.health_timer.stop()
+        self.clock_timer.stop()
+        self._stop_runtime_clock()
+        self.websocket_client.disconnect_from_server()
         self.refresh_timer.stop()
-        self.client.disconnect_mock()
+
+        self.server_manager.stop()
         self.entity_updater.clear()
 
         self.server_started = False
-        self.simulation_state = "stopped"
+        self.api_ready = False
+        self.health_request_pending = False
 
-        self.dock.setServerStarted(False)
-        self.dock.updateSimulationState(
-            "stopped",
-            "Serveur arrêté",
-        )
-    
+    # ---------------------------------------------------------
+    # ZOOM QGIS
+    # ---------------------------------------------------------
+
     def zoom_to_entities(self):
         """Centre la carte sur les couches des entités."""
 
@@ -191,9 +526,7 @@ class SimulationController(QObject):
                 transform_context,
             )
 
-            layer_extent = transform.transformBoundingBox(
-                layer.extent()
-            )
+            layer_extent = transform.transformBoundingBox(layer.extent())
 
             if combined_extent is None:
                 combined_extent = QgsRectangle(layer_extent)
@@ -203,7 +536,6 @@ class SimulationController(QObject):
         if combined_extent is None:
             return
 
-        # Ajouter une marge autour des entités.
         width = max(combined_extent.width(), 0.02)
         height = max(combined_extent.height(), 0.02)
 
@@ -220,25 +552,59 @@ class SimulationController(QObject):
         canvas.setExtent(extent)
         canvas.refresh()
 
-    def handle_status_changed(self, status):
-        """Met à jour l'état de la simulation dans le panneau."""
-
-        if status == "Connecté au moteur mock":
-            self.simulation_state = "ready"
-
-        elif status == "Simulation en cours":
-            self.simulation_state = "running"
-
-        elif status == "Simulation en pause":
-            self.simulation_state = "paused"
-
-        elif status == "Simulation réinitialisée":
-            self.simulation_state = "ready"
-
-        elif status == "Déconnecté du moteur mock":
-            self.simulation_state = "stopped"
-
-        self.dock.updateSimulationState(
-            self.simulation_state,
-            status,
+    def handle_websocket_connected(self):
+        QgsMessageLog.logMessage(
+            "Connexion WebSocket établie", "Cetaceans vs Ships", Qgis.Info
         )
+
+        # Le snapshot initial va arriver automatiquement.
+        # On démarre le rafraîchissement QGIS.
+        self.refresh_timer.start()
+
+    def handle_websocket_disconnected(self):
+        QgsMessageLog.logMessage(
+            "Connexion WebSocket interrompue", "Cetaceans vs Ships", Qgis.Warning
+        )
+
+    def handle_websocket_message(self, message):
+        """Traite les messages du contrat WebSocket du serveur Go."""
+        message_type = message.get("type")
+
+        if message_type == "snapshot":
+            simulation_time = float(message.get("simulation_time", 0) or 0)
+            if (
+                self.last_snapshot_time is not None
+                and simulation_time < self.last_snapshot_time
+            ):
+                # Un restart recrée un monde et remet le temps/statistiques à zéro.
+                self.layer_manager.clearCollisionLayer()
+                self.entity_updater.clear_pending_collisions()
+                self.dock.updateStatistics(0, 0)
+                self.has_server_statistics = False
+                self._reset_runtime_clock()
+            self.last_snapshot_time = simulation_time
+            self.update_simulation_state(
+                message.get("state", "ready"),
+                simulation_time,
+            )
+            self.handle_message(message)
+
+        elif message_type in ("entity_updates", "entity_delete", "collision"):
+            self.handle_message(message)
+
+        elif message_type == "simulation_status":
+            self.update_simulation_state(
+                message.get("state"),
+                message.get("simulation_time"),
+            )
+            self.update_statistics(message.get("statistics", {}))
+
+        else:
+            QgsMessageLog.logMessage(
+                f"Type WebSocket inconnu : {message_type}",
+                "Cetaceans vs Ships",
+                Qgis.Warning,
+            )
+
+    def log_websocket_error(self, message):
+        QgsMessageLog.logMessage(message, "Cetaceans vs Ships", Qgis.Warning)

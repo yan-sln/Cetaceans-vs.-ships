@@ -1,11 +1,9 @@
-# -*- coding: utf-8 -*-
-
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QAction
 
+from .controllers.simulation_controller import SimulationController
 from .services.layer_manager import LayerManager
 from .ui.simulation_dock import SimulationDock
-from .controllers.simulation_controller import SimulationController
 
 
 class CetaceansVsShipsPlugin:
@@ -24,10 +22,7 @@ class CetaceansVsShipsPlugin:
 
         self.dock = SimulationDock(self.iface.mainWindow())
 
-        self.iface.addDockWidget(
-            Qt.DockWidgetArea.RightDockWidgetArea,
-            self.dock
-        )
+        self.iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock)
         self.dock.hide()
 
         self.controller = SimulationController(
@@ -38,16 +33,10 @@ class CetaceansVsShipsPlugin:
 
         self.controller.initialize()
 
-        self.action = QAction(
-            "Cetaceans vs Ships",
-            self.iface.mainWindow()
-        )
+        self.action = QAction("Cetaceans vs Ships", self.iface.mainWindow())
         self.action.triggered.connect(self.run)
 
-        self.iface.addPluginToMenu(
-            "&Cetaceans vs Ships",
-            self.action
-        )
+        self.iface.addPluginToMenu("&Cetaceans vs Ships", self.action)
         self.iface.addToolBarIcon(self.action)
 
     def run(self):
@@ -61,10 +50,7 @@ class CetaceansVsShipsPlugin:
             self.controller = None
 
         if self.action is not None:
-            self.iface.removePluginMenu(
-                "&Cetaceans vs Ships",
-                self.action
-            )
+            self.iface.removePluginMenu("&Cetaceans vs Ships", self.action)
             self.iface.removeToolBarIcon(self.action)
             self.action = None
 
