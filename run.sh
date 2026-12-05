@@ -36,7 +36,10 @@ echo "[4/4] Packaging QGIS plugin..."
 
 rm -f "$ROOT_DIR/plugin.zip"
 
-zip -r "$ROOT_DIR/plugin.zip" "$PLUGIN_DIR" -x "*/.*"
+(
+	cd "$ROOT_DIR"
+	zip -r "$ROOT_DIR/plugin.zip" "$(basename "$PLUGIN_DIR")" -x "*/.*"
+)
 
 echo "=================================="
 echo " Build completed successfully!"
