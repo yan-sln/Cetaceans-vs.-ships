@@ -79,6 +79,15 @@ class LayerManager:
         self.cetacean_fids = {}
         self.collision_fids = {}
 
+        # Instrumentation agrégée, consommée par le contrôleur toutes les ~5 s.
+        # Cache les indices des champs : indexFromName() est coûteux lorsqu'il
+        # est invoqué plusieurs fois pour chacune des ~2 500 entités par lot.
+        self.field_indexes = {}
+        # État attributaire/géométrique local pour éviter les écritures provider
+        # lorsque une valeur n'a pas changé entre deux lots.
+        self.entity_attribute_cache = {"ships": {}, "cetaceans": {}}
+        self.entity_coordinate_cache = {"ships": {}, "cetaceans": {}}
+
     # ---------------------------------------------------------
     # INITIALISATION
     # ---------------------------------------------------------
@@ -182,6 +191,31 @@ class LayerManager:
             self.collisions_layer,
             "event_id",
         )
+
+        self.entity_attribute_cache = {"ships": {}, "cetaceans": {}}
+        self.entity_coordinate_cache = {"ships": {}, "cetaceans": {}}
+        for role, layer in (
+            ("ships", self.ships_layer),
+            ("cetaceans", self.cetaceans_layer),
+        ):
+            fields = self.field_indexes.get(role)
+            if fields is None:
+                fields = {field.name(): i for i, field in enumerate(layer.fields())}
+                self.field_indexes[role] = fields
+            for feature in layer.getFeatures():
+                identifier = str(feature["entity_id"] or "")
+                if not identifier:
+                    continue
+                self.entity_attribute_cache[role][identifier] = {
+                    name: feature[name] for name in fields
+                }
+                geometry = feature.geometry()
+                if geometry and not geometry.isEmpty() and geometry.type() == 0:
+                    point = geometry.asPoint()
+                    self.entity_coordinate_cache[role][identifier] = (
+                        point.x(),
+                        point.y(),
+                    )
 
     @staticmethod
     def _buildIndex(layer, field_name):
@@ -315,6 +349,18 @@ class LayerManager:
         )
 
     # ---------------------------------------------------------
+    # INSTRUMENTATION DE PERFORMANCE
+    # ---------------------------------------------------------
+
+    def _recordLayerOperation(self, role, operation, elapsed_ms, feature_count=0):
+        """Instrumentation désactivée : aucune collecte de métriques."""
+        return None
+
+    def consumePerformanceMetrics(self):
+        """Compatibilité interne; aucune métrique n'est collectée."""
+        return {}
+
+    # ---------------------------------------------------------
     # ENTITES DYNAMIQUES
     # ---------------------------------------------------------
 
@@ -358,6 +404,13 @@ class LayerManager:
             "cetaceans": self.cetacean_fids,
         }
 
+        for role, layer in providers.items():
+            if role not in self.field_indexes:
+                self.field_indexes[role] = {
+                    field.name(): field_index
+                    for field_index, field in enumerate(layer.fields())
+                }
+
         new_features = {
             "ships": [],
             "cetaceans": [],
@@ -377,6 +430,8 @@ class LayerManager:
             "ships": {},
             "cetaceans": {},
         }
+        geometry_cache_changes = {"ships": {}, "cetaceans": {}}
+        attribute_cache_changes = {"ships": {}, "cetaceans": {}}
 
         for entity in entities:
             role = self._getEntityLayer(entity)
@@ -390,7 +445,6 @@ class LayerManager:
                 raise ValueError("Identifiant d'entité absent")
 
             geometry = self._getPointGeometry(entity["coordinates"])
-
             extra = entity.get("extra", {})
 
             values = {
@@ -410,15 +464,30 @@ class LayerManager:
 
             if identifier in index:
                 fid = index[identifier]
+                coordinates_key = (
+                    float(entity["coordinates"]["longitude"]),
+                    float(entity["coordinates"]["latitude"]),
+                )
+                if (
+                    self.entity_coordinate_cache[role].get(identifier)
+                    != coordinates_key
+                ):
+                    geometry_changes[role][fid] = geometry
+                    geometry_cache_changes[role][fid] = (identifier, coordinates_key)
 
-                geometry_changes[role][fid] = geometry
-
-                attribute_changes[role][fid] = {
-                    layer.fields().indexFromName(name): value
+                field_indexes = self.field_indexes[role]
+                cached_values = self.entity_attribute_cache[role].get(identifier, {})
+                changed_values = {
+                    name: value
                     for name, value in values.items()
-                    if layer.fields().indexFromName(name) >= 0
+                    if name in field_indexes and cached_values.get(name) != value
                 }
-
+                if changed_values:
+                    attribute_changes[role][fid] = {
+                        field_indexes[name]: value
+                        for name, value in changed_values.items()
+                    }
+                    attribute_cache_changes[role][fid] = (identifier, changed_values)
             else:
                 feature = QgsFeature(layer.fields())
 
@@ -439,12 +508,22 @@ class LayerManager:
 
                 if not success:
                     raise RuntimeError(f"Erreur géométrique sur la couche {role}")
+                for identifier, coordinates_key in geometry_cache_changes[
+                    role
+                ].values():
+                    self.entity_coordinate_cache[role][identifier] = coordinates_key
 
             if attribute_changes[role]:
                 success = provider.changeAttributeValues(attribute_changes[role])
 
                 if not success:
                     raise RuntimeError(f"Erreur attributaire sur la couche {role}")
+                for identifier, changed_values in attribute_cache_changes[
+                    role
+                ].values():
+                    self.entity_attribute_cache[role].setdefault(identifier, {}).update(
+                        changed_values
+                    )
 
             # Ajout groupé des nouvelles features
             if new_features[role]:
@@ -456,6 +535,15 @@ class LayerManager:
                 for feature in added_features:
                     identifier = str(feature["entity_id"])
                     indexes[role][identifier] = feature.id()
+                    self.entity_attribute_cache[role][identifier] = {
+                        name: feature[name] for name in self.field_indexes[role]
+                    }
+                    geometry = feature.geometry()
+                    point = geometry.asPoint()
+                    self.entity_coordinate_cache[role][identifier] = (
+                        point.x(),
+                        point.y(),
+                    )
 
             if geometry_changes[role] or new_features[role]:
                 layer.updateExtents()
@@ -475,7 +563,10 @@ class LayerManager:
             fids = []
 
             for identifier in identifiers:
-                fid = index.pop(str(identifier), None)
+                entity_id = str(identifier)
+                fid = index.pop(entity_id, None)
+                self.entity_attribute_cache[role].pop(entity_id, None)
+                self.entity_coordinate_cache[role].pop(entity_id, None)
 
                 if fid is not None:
                     fids.append(fid)

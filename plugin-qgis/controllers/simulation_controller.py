@@ -395,9 +395,11 @@ class SimulationController(QObject):
             )
 
     def handle_message(self, message):
+        """Transmet le message reçu à l'agrégateur de mises à jour."""
         self.entity_updater.enqueue_message(message)
 
     def flush_pending_updates(self):
+        """Applique les mises à jour en attente aux couches QGIS."""
         if not self.entity_updater.has_pending_updates():
             return
 
@@ -405,6 +407,7 @@ class SimulationController(QObject):
 
         try:
             self.layer_manager.applyBatch(batch)
+
             # Les données ne sont appliquées qu'après une application réussie.
             self.entity_updater.acknowledge_batch()
             self.update_entity_counts()
