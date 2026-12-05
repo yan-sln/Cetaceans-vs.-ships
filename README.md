@@ -125,7 +125,7 @@ Certains dossiers, notamment `docs/user-guide/`, sont encore des emplacements de
 
 ### Build the QGis extension
 
-Pour un soucis de simplicité, le plugin peut-être directement généré à l'aide du fichier `run.sh`.
+Pour un souci de simplicité, le plugin peut être directement généré à l'aide du fichier `run.sh`.
 
 ```bash
 # Rend le fichier exécutable
