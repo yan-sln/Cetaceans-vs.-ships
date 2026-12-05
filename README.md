@@ -79,7 +79,7 @@ Les résultats constitueront une base d'aide à l'analyse des mesures de préven
 
 ```text
 Cetaceans-vs.-ships/
-├── plugin-qgis/                 # Plugin Python / PyQGIS intégré à QGIS
+├── plugin-qgis/                  # Plugin Python / PyQGIS intégré à QGIS
 │   ├── controllers/              # Contrôle des interactions et des échanges avec le serveur
 │   ├── resources/                # Ressources du plugin, dont l'icône
 │   ├── services/                 # Services applicatifs et communication
@@ -90,20 +90,16 @@ Cetaceans-vs.-ships/
 │   ├── pyproject.toml            # Configuration et dépendances Python
 │   ├── uv.lock                   # Versions verrouillées des dépendances Python
 │   └── README.md
-├── server/                       # Moteur de simulation multi-agents et serveur Go
-│   ├── cmd/simulation/           # Serveur REST + WebSocket piloté par le plugin
-│   ├── cmd/batch/                # Calcul en lot (comparaison de scénarios)
-│   ├── internal/                 # Modèle : collision, env, simulation, agents, scenario, api
-│   ├── data/                     # Données des Canaries : bathymétrie, trafic, cétacés, bruit, zones
-│   ├── INTEGRATION_QGIS.md       # Contrat d'intégration avec le plugin
+├── server/                       # Serveur et futur moteur de simulation Go
+│   ├── cmd/                      # Emplacement prévu pour les exécutables
 │   ├── go.mod                    # Module et dépendances Go
 │   └── README.md
 ├── docs/                         # Documentation du projet
-│   ├── architecture/             # Architecture des composants, échanges et modèle de collision
+│   ├── architecture/             # Architecture des composants et échanges
 │   ├── sources/                  # Documents et références documentaires
 │   └── user-guide/               # Emplacement prévu pour le guide utilisateur
 ├── contracts/                    # Contrats des interfaces entre composants
-│   └── openapi.yaml              # Description de l'API REST et des messages WebSocket
+│   └── openapi.yaml              # Description de l'API REST
 ├── deployment/                   # Configuration de déploiement
 │   └── compose.yaml              # Services Docker Compose
 ├── .gitignore
@@ -111,8 +107,6 @@ Cetaceans-vs.-ships/
 ```
 
 Le plugin QGIS fournit l'interface qui contrôle la simulation. Les dossiers `ui/`, `controllers/` et `services/` sont les emplacements des différentes parties du plugin ; `resources/` contient actuellement son icône. Le serveur Go porte le moteur de simulation (une goroutine par agent, données réelles des Canaries), tandis que le contrat OpenAPI décrit son interface REST et ses messages WebSocket. La documentation d'architecture précise la séparation des responsabilités et les échanges entre ces composants.
-
-Certains dossiers, notamment `docs/user-guide/`, sont encore des emplacements de travail et peuvent être vides.
 
 ### README des composants
 
