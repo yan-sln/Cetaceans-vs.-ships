@@ -1,6 +1,7 @@
+import sys
 from pathlib import Path
 
-from qgis.PyQt.QtCore import QObject, QProcess, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QObject, QProcess, pyqtSignal
 
 
 class ServerManager(QObject):
@@ -19,14 +20,16 @@ class ServerManager(QObject):
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
 
-        # Arborescence :
-        # projet/
-        # ├── plugin-qgis/
-        # └── server/
+        # Le dossier server/ est intégré au plugin, au même niveau que controllers/.
+        plugin_dir = Path(__file__).resolve().parents[1]
+        self.server_dir = plugin_dir / "server"
 
-        project_dir = Path(__file__).resolve().parents[2]
-        self.server_dir = project_dir / "server"
-        self.main_file = self.server_dir / "cmd" / "simulation" / "main.go"
+        if sys.platform == "win32":
+            self.executable = self.server_dir / "bin" / "windows" / "simulation.exe"
+        elif sys.platform.startswith("linux"):
+            self.executable = self.server_dir / "bin" / "linux" / "simulation"
+        else:
+            self.executable = None
 
         self.process.started.connect(self._on_started)
         self.process.finished.connect(self._on_finished)
@@ -36,44 +39,72 @@ class ServerManager(QObject):
         self.process.readyReadStandardError.connect(self._read_stderr)
 
     def start(self):
-        """Lance go run depuis le dossier server/."""
+        """Lance l'exécutable Go embarqué, sans dépendre de go run."""
 
         if self.process.state() != QProcess.ProcessState.NotRunning:
             self.statusChanged.emit("Le processus Go est déjà démarré")
+            return False
+
+        if self.executable is None:
+            self.statusChanged.emit(
+                f"Système d'exploitation non pris en charge : {sys.platform}"
+            )
             return False
 
         if not self.server_dir.is_dir():
             self.statusChanged.emit(f"Dossier serveur introuvable : {self.server_dir}")
             return False
 
-        if not self.main_file.is_file():
-            self.statusChanged.emit(f"Point d'entrée Go introuvable : {self.main_file}")
+        if not self.executable.is_file():
+            self.statusChanged.emit(
+                f"Exécutable serveur introuvable : {self.executable}"
+            )
             return False
 
+        # Les archives ZIP/installations QGIS peuvent perdre le bit exécutable.
+        # On le rétablit à la volée sous Linux avant le lancement.
+        if sys.platform.startswith("linux"):
+            try:
+                self.executable.chmod(0o755)
+            except OSError as error:
+                self.statusChanged.emit(
+                    f"Impossible d'ajouter les droits d'exécution\
+                    à {self.executable} : {error}"
+                )
+                return False
+
         self.process.setWorkingDirectory(str(self.server_dir))
-        self.process.setProgram("go")
-        self.process.setArguments(
-            [
-                "run",
-                "./cmd/simulation",
-            ]
-        )
+        self.process.setProgram(str(self.executable))
+        self.process.setArguments([])
 
-        self.statusChanged.emit("Démarrage du processus Go...")
+        self.statusChanged.emit("Démarrage du serveur Go...")
         self.process.start()
-
         return True
 
     def stop(self):
-        """Demande l'arrêt du processus Go."""
+        """Arrête le serveur, puis force l'arrêt si nécessaire. Retourne le succès."""
 
         if self.process.state() == QProcess.ProcessState.NotRunning:
-            return
+            self.statusChanged.emit("Le processus Go n'est pas démarré")
+            return True
 
         self.statusChanged.emit("Arrêt du processus Go...")
         self.process.terminate()
 
-        QTimer.singleShot(3000, self._kill_if_running)
+        if self.process.waitForFinished(3000):
+            self.statusChanged.emit("Processus Go arrêté proprement")
+            return True
+
+        if self.process.state() != QProcess.ProcessState.NotRunning:
+            self.statusChanged.emit("Arrêt forcé du processus Go")
+            self.process.kill()
+
+        if self.process.waitForFinished(2000):
+            self.statusChanged.emit("Processus Go arrêté (arrêt forcé)")
+            return True
+
+        self.statusChanged.emit("Échec de l'arrêt du processus Go")
+        return False
 
     def is_running(self):
         return self.process.state() == QProcess.ProcessState.Running
@@ -108,8 +139,3 @@ class ServerManager(QObject):
         if data:
             message = data.decode("utf-8", errors="replace")
             self.standardErrorReceived.emit(message)
-
-    def _kill_if_running(self):
-        if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.statusChanged.emit("Arrêt forcé du processus Go")
-            self.process.kill()

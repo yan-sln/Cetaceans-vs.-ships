@@ -121,3 +121,15 @@ Certains dossiers, notamment `docs/user-guide/`, sont encore des emplacements de
 - [Modèle des agents et de collision](docs/architecture/modele_agents_collision.md) : formules, agents, boucle de simulation, choix et limites du modèle.
 - [Sources des paramètres](docs/sources/SOURCES.md) : référence de chaque paramètre biologique et réglementaire.
 - [Documentation d'architecture](docs/architecture/README.md) : rôles du serveur, du plugin et de QGIS, ainsi que les échanges REST et WebSocket.
+
+
+### Build the QGis extension
+
+Pour un soucis de simplicité, le plugin peut-être directement généré à l'aide du fichier `run.sh`.
+
+```bash
+# Rend le fichier exécutable
+chmod +x run.sh
+# L'exécute
+./run.sh
+```

@@ -1,0 +1,6 @@
+type,routes,terminaux,trafic_km_observe,trafic_km_routes,trafic_km_ferries_rapides,part_reproduite,facteur_completion
+cargo,33,36,5118753,3112069,0,0.553,1.645
+petrolier,29,39,2009732,1025406,0,0.455,1.96
+passager,11,30,1749012,1898961,0,0.618,1.0
+peche,60,67,584416,299502,0,0.465,1.951
+autre,14,47,1928183,497431,855333,0.66,2.157
