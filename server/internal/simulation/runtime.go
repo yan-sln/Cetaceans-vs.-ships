@@ -38,8 +38,10 @@ type WorldFactory func() (*World, error)
 
 // RuntimeConfig : durée et vitesse de la simulation pilotée par l'API.
 type RuntimeConfig struct {
-	MaxStep        int     // nombre de pas avant de passer en finished (0 ou moins : pas de limite)
-	StepsPerSecond float64 // pas faits par seconde réelle (10 par défaut)
+	MaxStep                 int           // nombre de pas avant de passer en finished (0 ou moins : pas de limite)
+	StepsPerSecond          float64       // pas faits par seconde réelle (10 par défaut)
+	PublishInterval         time.Duration // intervalle minimal d'envoi WS (0 = chaque pas)
+	CetaceanPublishInterval time.Duration // intervalle minimal pour les mouvements de cétacés (0 = idem PublishInterval)
 }
 
 // Coordinates : position en WGS84 envoyée au plugin QGIS.
@@ -130,11 +132,13 @@ type Runtime struct {
 	state       State
 	shipSpeedKn float64 // paramètre ship_speed, gardé quand on fait Restart
 
-	updates    chan Message
-	last       map[string]entityKey
-	revisions  map[string]int64
-	sentEvents int
-	runID      string // préfixe des identifiants de collision, nouveau à chaque monde
+	updates             chan Message
+	last                map[string]entityKey
+	revisions           map[string]int64
+	sentEvents          int
+	runID               string // préfixe des identifiants de collision, nouveau à chaque monde
+	lastPublish         time.Time
+	lastCetaceanPublish time.Time
 }
 
 // NewRuntime crée le premier monde et lance les goroutines des agents, qui
@@ -175,6 +179,8 @@ func (r *Runtime) install(world *World, sim *SimulationMA) {
 	r.last = make(map[string]entityKey)
 	r.revisions = make(map[string]int64)
 	r.sentEvents = 0
+	r.lastPublish = time.Time{}
+	r.lastCetaceanPublish = time.Time{}
 	// Le plugin garde les collisions déjà affichées et ignore un identifiant
 	// connu : il faut des identifiants uniques après un Restart ou un
 	// redémarrage du serveur.
@@ -218,13 +224,28 @@ func (r *Runtime) advance(ctx context.Context) {
 	if !advanced || (r.cfg.MaxStep > 0 && r.sim.StepCount() >= r.cfg.MaxStep) {
 		r.state = Termine
 	}
+	now := time.Now()
+	forcePublish := r.state != EnCours
+	shouldPublish := forcePublish || r.cfg.PublishInterval <= 0 || r.lastPublish.IsZero() || now.Sub(r.lastPublish) >= r.cfg.PublishInterval
+	includeCetaceanMoves := forcePublish || r.cfg.CetaceanPublishInterval <= 0 || r.lastCetaceanPublish.IsZero() || now.Sub(r.lastCetaceanPublish) >= r.cfg.CetaceanPublishInterval
+
 	var delta []EntityDTO
 	var collisions []Message
 	if advanced {
-		delta = r.changedEntitiesLocked()
+		if shouldPublish {
+			delta = r.changedEntitiesFilteredLocked(includeCetaceanMoves)
+		}
 		collisions = r.newCollisionsLocked()
 	}
-	status := r.statusLocked()
+	var status *Message
+	if shouldPublish {
+		r.lastPublish = now
+		if includeCetaceanMoves {
+			r.lastCetaceanPublish = now
+		}
+		st := r.statusLocked()
+		status = &st
+	}
 	r.mu.Unlock()
 
 	if len(delta) > 0 {
@@ -233,7 +254,9 @@ func (r *Runtime) advance(ctx context.Context) {
 	for _, c := range collisions {
 		r.publish(ctx, c)
 	}
-	r.publish(ctx, status)
+	if status != nil {
+		r.publish(ctx, *status)
+	}
 }
 
 func (r *Runtime) publish(ctx context.Context, message Message) {
@@ -264,6 +287,14 @@ func (r *Runtime) transition(from, to State, action string) error {
 		return fmt.Errorf("%s impossible depuis l'état %q", action, r.state)
 	}
 	r.state = to
+	if to == EnPause {
+		if delta := r.changedEntitiesFilteredLocked(true); len(delta) > 0 {
+			r.publishNow(Message{Type: "entity_updates", SimulationTime: r.world.Env.Time(), Entities: delta})
+		}
+		now := time.Now()
+		r.lastPublish = now
+		r.lastCetaceanPublish = now
+	}
 	r.publishNow(r.statusLocked())
 	return nil
 }
@@ -336,7 +367,9 @@ func (r *Runtime) Snapshot() Message {
 			r.revisions[id] = 1
 		}
 		entities[i].Revision = r.revisions[id]
-		r.last[id] = keyOf(entities[i])
+		if _, ok := r.last[id]; !ok {
+			r.last[id] = keyOf(entities[i])
+		}
 	}
 	return Message{
 		Type:           "snapshot",
@@ -372,16 +405,26 @@ func (r *Runtime) statisticsLocked() StatisticsDTO {
 }
 
 func (r *Runtime) changedEntitiesLocked() []EntityDTO {
+	return r.changedEntitiesFilteredLocked(true)
+}
+
+func (r *Runtime) changedEntitiesFilteredLocked(includeCetaceanMoves bool) []EntityDTO {
 	entities := r.allEntitiesLocked()
 	changed := make([]EntityDTO, 0, len(entities))
 	for _, entity := range entities {
 		k := keyOf(entity)
-		if prev, ok := r.last[entity.ID]; !ok || prev != k {
-			r.revisions[entity.ID]++
-			entity.Revision = r.revisions[entity.ID]
-			r.last[entity.ID] = k
-			changed = append(changed, entity)
+		prev, ok := r.last[entity.ID]
+		if ok && prev == k {
+			continue
 		}
+		if !includeCetaceanMoves && entity.EntityType == "cetacean" && ok &&
+			prev.alive == k.alive && prev.fleeing == k.fleeing && prev.state == k.state {
+			continue
+		}
+		r.revisions[entity.ID]++
+		entity.Revision = r.revisions[entity.ID]
+		r.last[entity.ID] = k
+		changed = append(changed, entity)
 	}
 	return changed
 }
