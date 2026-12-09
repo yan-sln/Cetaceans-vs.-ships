@@ -6,8 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"server/internal/simulation"
+
+	"github.com/gorilla/websocket"
 )
 
 var upgrader = websocket.Upgrader{
@@ -20,17 +21,97 @@ var upgrader = websocket.Upgrader{
 }
 
 type wsClient struct {
-	connection *websocket.Conn
-	send       chan simulation.Message
-	done       chan struct{}
-	once       sync.Once
+	connection      *websocket.Conn
+	notify          chan struct{}
+	done            chan struct{}
+	once            sync.Once
+	mu              sync.Mutex
+	reliable        []simulation.Message
+	pendingEntities map[string]simulation.EntityDTO
+	pendingTime     float64
+	latestStatus    *simulation.Message
+}
+
+func newWSClient(connection *websocket.Conn) *wsClient {
+	return &wsClient{
+		connection:      connection,
+		notify:          make(chan struct{}, 1),
+		done:            make(chan struct{}),
+		pendingEntities: make(map[string]simulation.EntityDTO),
+	}
 }
 
 func (c *wsClient) close() {
 	c.once.Do(func() {
 		close(c.done)
-		_ = c.connection.Close()
+		if c.connection != nil {
+			_ = c.connection.Close()
+		}
 	})
+}
+
+func (c *wsClient) enqueue(message simulation.Message) {
+	c.mu.Lock()
+	switch message.Type {
+	case "snapshot":
+		clear(c.pendingEntities)
+		c.reliable = append(c.reliable[:0], message)
+	case "entity_updates":
+		if c.pendingEntities == nil {
+			c.pendingEntities = make(map[string]simulation.EntityDTO)
+		}
+		for _, entity := range message.Entities {
+			c.pendingEntities[entity.ID] = entity
+		}
+		c.pendingTime = message.SimulationTime
+	case "simulation_status":
+		msg := message
+		c.latestStatus = &msg
+	default:
+		c.reliable = append(c.reliable, message)
+	}
+	c.mu.Unlock()
+
+	select {
+	case c.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (c *wsClient) popNext() (simulation.Message, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if len(c.reliable) > 0 {
+		msg := c.reliable[0]
+		c.reliable[0] = simulation.Message{}
+		c.reliable = c.reliable[1:]
+		if len(c.reliable) == 0 {
+			c.reliable = nil
+		}
+		return msg, true
+	}
+
+	if len(c.pendingEntities) > 0 {
+		entities := make([]simulation.EntityDTO, 0, len(c.pendingEntities))
+		for _, entity := range c.pendingEntities {
+			entities = append(entities, entity)
+		}
+		clear(c.pendingEntities)
+		return simulation.Message{
+			Type:           "entity_updates",
+			SimulationTime: c.pendingTime,
+			Entities:       entities,
+		}, true
+	}
+
+	if c.latestStatus != nil {
+		msg := *c.latestStatus
+		c.latestStatus = nil
+		return msg, true
+	}
+
+	return simulation.Message{}, false
 }
 
 type Hub struct {
@@ -55,17 +136,13 @@ func (h *Hub) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := &wsClient{
-		connection: connection,
-		send:       make(chan simulation.Message, 128),
-		done:       make(chan struct{}),
-	}
+	client := newWSClient(connection)
 
 	// Enregistrement et snapshot sous le même verrou que la diffusion :
 	// le snapshot est placé avant les deltas suivants dans la file du client.
 	h.mu.Lock()
 	h.clients[client] = struct{}{}
-	client.send <- h.runtime.Snapshot()
+	client.enqueue(h.runtime.Snapshot())
 	h.mu.Unlock()
 
 	go h.writePump(client)
@@ -76,14 +153,7 @@ func (h *Hub) broadcastLoop() {
 	for message := range h.runtime.Updates() {
 		h.mu.Lock()
 		for client := range h.clients {
-			select {
-			case client.send <- message:
-			default:
-				// Un client trop lent est déconnecté. Il recevra un snapshot
-				// complet lors de sa prochaine connexion.
-				delete(h.clients, client)
-				client.close()
-			}
+			client.enqueue(message)
 		}
 		h.mu.Unlock()
 	}
@@ -110,16 +180,28 @@ func (h *Hub) writePump(client *wsClient) {
 	defer h.remove(client)
 
 	for {
-		select {
-		case <-client.done:
-			return
-		case message := <-client.send:
-			client.connection.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		for {
+			select {
+			case <-client.done:
+				return
+			default:
+			}
+			message, ok := client.popNext()
+			if !ok {
+				break
+			}
+			_ = client.connection.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := client.connection.WriteJSON(message); err != nil {
 				return
 			}
+		}
+
+		select {
+		case <-client.done:
+			return
+		case <-client.notify:
 		case <-ticker.C:
-			client.connection.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			_ = client.connection.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := client.connection.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}

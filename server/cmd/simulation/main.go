@@ -44,8 +44,10 @@ func main() {
 		return &simulation.World{Env: sc.Env, Agents: sc.Agents, Objects: sc.Objects, Routes: sc.Routes}, nil
 	}
 	runtime, err := simulation.NewRuntime(factory, simulation.RuntimeConfig{
-		MaxStep:        int(*days * 86400 / p.Dt),
-		StepsPerSecond: *stepsPerSecond,
+		MaxStep:                 int(*days * 86400 / p.Dt),
+		StepsPerSecond:          *stepsPerSecond,
+		PublishInterval:         500 * time.Millisecond,
+		CetaceanPublishInterval: 2 * time.Second,
 	})
 	if err != nil {
 		log.Fatalf("Initialisation du moteur impossible : %v", err)
