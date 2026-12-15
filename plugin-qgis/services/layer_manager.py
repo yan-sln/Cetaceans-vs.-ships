@@ -545,9 +545,8 @@ class LayerManager:
                         point.y(),
                     )
 
-            if new_features[role]:
-                layer.updateExtents()
             if geometry_changes[role] or new_features[role]:
+                layer.updateExtents()
                 layer.triggerRepaint()
 
     # ---------------------------------------------------------
