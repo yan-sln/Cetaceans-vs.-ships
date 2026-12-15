@@ -78,8 +78,7 @@ class SimulationController(QObject):
 
         # Actualisation des données QGIS.
         self.refresh_timer = QTimer(self)
-        self.refresh_timer.setSingleShot(True)
-        self.refresh_timer.setInterval(250)
+        self.refresh_timer.setInterval(100)
         self.refresh_timer.timeout.connect(self.flush_pending_updates)
 
         self.clock_timer = QTimer(self)
@@ -401,37 +400,25 @@ class SimulationController(QObject):
 
     def flush_pending_updates(self):
         """Applique les mises à jour en attente aux couches QGIS."""
+        if not self.entity_updater.has_pending_updates():
+            return
+
+        batch = self.entity_updater.get_pending_batch()
+
         try:
-            if not self.entity_updater.has_pending_updates():
-                return
+            self.layer_manager.applyBatch(batch)
 
-            canvas = self.iface.mapCanvas() if self.iface is not None else None
-            if (
-                canvas is not None
-                and canvas.isDrawing()
-                and self.entity_updater.pending_snapshot is None
-            ):
-                return
-
-            batch = self.entity_updater.get_pending_batch()
-
-            try:
-                self.layer_manager.applyBatch(batch)
-
-                # Les données ne sont appliquées qu'après une application réussie.
-                self.entity_updater.acknowledge_batch()
-                self.update_entity_counts()
-                if not self.has_server_statistics:
-                    self.dock.updateStatistics(
-                        self.layer_manager.collisions_layer.featureCount(),
-                        self.layer_manager.countFatalCollisions(),
-                    )
-            except Exception as error:
-                # Le lot reste en attente et sera retenté au prochain tick.
-                self.log_error(f"Erreur de mise à jour des couches : {error}")
-        finally:
-            if self.websocket_client.is_connected:
-                self.refresh_timer.start()
+            # Les données ne sont appliquées qu'après une application réussie.
+            self.entity_updater.acknowledge_batch()
+            self.update_entity_counts()
+            if not self.has_server_statistics:
+                self.dock.updateStatistics(
+                    self.layer_manager.collisions_layer.featureCount(),
+                    self.layer_manager.countFatalCollisions(),
+                )
+        except Exception as error:
+            # Le lot reste en attente et sera retenté au prochain tick.
+            self.log_error(f"Erreur de mise à jour des couches : {error}")
 
     def update_entity_counts(self):
         """Lit les compteurs des couches mémoire après une mise à jour."""
