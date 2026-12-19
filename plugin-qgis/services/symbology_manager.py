@@ -70,7 +70,7 @@ def _png_marker(image_path, size_mm, rotation_field=None):
     if rotation_field:
         raster_layer.setDataDefinedProperty(
             QgsSymbolLayer.PropertyAngle,
-            QgsProperty.fromField(rotation_field),
+            QgsProperty.fromExpression(f'"{rotation_field}" + 90')
         )
 
     return symbol
