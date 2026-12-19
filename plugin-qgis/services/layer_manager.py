@@ -8,6 +8,12 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QVariant
 
+from .symbology_manager import (
+    configure_cetacean_symbology,
+    configure_collision_symbology,
+    configure_vessel_symbology,
+)
+
 
 class LayerManager:
     """
@@ -33,6 +39,7 @@ class LayerManager:
             "fields": (
                 "field=entity_id:string(80)"
                 "&field=entity_type:string(80)"
+                "&field=vessel_type:string(40)"
                 "&field=rotation:double"
                 "&field=speed:double"
                 "&field=length:double"
@@ -111,6 +118,11 @@ class LayerManager:
         self.cetaceans_layer = layers["cetaceans"]
         self.collisions_layer = layers["collisions"]
 
+        # Configuration des symbologies
+        configure_cetacean_symbology(self.cetaceans_layer)
+        configure_vessel_symbology(self.ships_layer)
+        configure_collision_symbology(self.collisions_layer)
+
         self._rebuildIndexes()
 
         return layers
@@ -129,7 +141,12 @@ class LayerManager:
     def _ensureOptionalFields(role, layer):
         """Ajoute les champs récents aux couches mémoire déjà présentes."""
         additions = {
-            "routes": [("vessel_type", QVariant.String, 40)],
+            "routes": [
+                ("vessel_type", QVariant.String, 40),
+            ],
+            "ships": [
+                ("vessel_type", QVariant.String, 40),
+            ],
             "cetaceans": [
                 ("alive", QVariant.Int, 0),
                 ("species", QVariant.String, 80),
@@ -457,10 +474,17 @@ class LayerManager:
 
             if role == "ships":
                 values["length"] = extra.get("length")
+                values["vessel_type"] = extra.get(
+                    "vessel_type",
+                    entity.get("vessel_type"),
+                )
             else:
                 values["size"] = extra.get("size")
                 values["alive"] = int(bool(extra.get("alive", True)))
-                values["species"] = extra.get("species")
+                values["species"] = extra.get(
+                    "species",
+                    entity.get("species"),
+                )
 
             if identifier in index:
                 fid = index[identifier]
