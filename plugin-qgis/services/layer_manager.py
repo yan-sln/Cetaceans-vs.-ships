@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from qgis.core import (
     QgsFeature,
     QgsField,
@@ -5,6 +7,7 @@ from qgis.core import (
     QgsLineSymbol,
     QgsPointXY,
     QgsProject,
+    QgsRasterLayer,
     QgsSingleSymbolRenderer,
     QgsVectorLayer,
 )
@@ -101,6 +104,52 @@ class LayerManager:
     # INITIALISATION
     # ---------------------------------------------------------
 
+    def add_basemap_layers(self):
+        """Ajoute les fonds OpenStreetMap et OpenSeaMap au projet."""
+
+        project = QgsProject.instance()
+        root = project.layerTreeRoot()
+
+        basemaps = [
+            {
+                "name": "Seamarks",
+                "url": "https://t1.openseamap.org/seamark/{z}/{x}/{y}.png",
+            },
+            {
+                "name": "OpenSeaMap",
+                "url": "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            },
+        ]
+
+        for basemap in basemaps:
+            name = basemap["name"]
+
+            # Éviter les doublons lors d'une réinitialisation
+            existing = project.mapLayersByName(name)
+            if existing:
+                continue
+
+            url = quote(
+                basemap["url"],
+                safe=":/?&=%{}",
+            )
+
+            uri = f"type=xyz&url={url}&zmin=0&zmax=19&crs=EPSG3857"
+
+            layer = QgsRasterLayer(uri, name, "wms")
+
+            if not layer.isValid():
+                self.logger.warning(
+                    f"Impossible de charger le fond cartographique : {name}"
+                )
+                continue
+
+            # Ajouter sans insertion automatique dans l'arbre
+            project.addMapLayer(layer, False)
+
+            # Ajouter tout en bas de l'arborescence
+            root.addLayer(layer)
+
     def initializeLayers(self):
         """Crée ou retrouve les quatre couches du plugin."""
 
@@ -138,6 +187,9 @@ class LayerManager:
         self.routes_layer.triggerRepaint()
 
         self._rebuildIndexes()
+
+        # Fonds cartographiques : toujours en bas de l'arborescence
+        self.add_basemap_layers()
 
         return layers
 
