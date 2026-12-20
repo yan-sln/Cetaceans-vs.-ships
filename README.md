@@ -1,6 +1,29 @@
-# Cetaceans vs. ships
+<h1 align="center">Cetaceans vs. ships</h1>
+<p align="center">
+  <img src="./plugin-qgis/resources/icon.png" alt="Plugin Icon">
+</p>
 
-**Simulation multi-agents du risque de collision entre le trafic maritime et les cétacés aux îles Canaries**
+<p align="center">
+Plugin QGIS de simulation multi-agents pour l'optimisation du trafic maritime face au risque de collision avec les cétacés aux Canaries.
+</p>
+
+<p align="center">
+<a href="https://qgis.org/">
+  <img src="https://img.shields.io/badge/QGIS-4.4+-green.svg">
+</a>
+<img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg">
+<a href="https://www.python.org/">
+  <img src="https://img.shields.io/badge/Python-3.12+-yellow.svg">
+</a>
+<a href="https://go.dev/">
+  <img src="https://img.shields.io/badge/Go-1.27+-blue.svg">
+</a>
+</p>
+
+
+# ⚡ Quick Start
+
+### <kbd>[**Télécharger le plugin**](https://github.com/yan-sln/Cetaceans-vs.-ships/blob/main/plugin.zip)</kbd>
 
 ## Descriptif du projet
 
@@ -56,24 +79,55 @@ Les résultats constitueront une base d'aide à l'analyse des mesures de préven
 
 - Whale superhighways : https://wwfwhales.org/news-stories/protecting-blue-corridors-report
 
-## Data:
-- https://github.com/OpenSeaMap -> récupérer les cartes
-    - Pour QGIS : https://wiki.openseamap.org/wiki/QGIS
-- https://github.com/vessel-api/VesselApi -> récupérer les navires
-    - Pour QGIS : https://plugins.qgis.org/plugins/wake/
-- -> récupérer répartitions populations cétacés (existe dans \[1])
-- https://emodnet.ec.europa.eu/en
-
-## Contacts:
-- https://en.wikipedia.org/wiki/Natacha_Aguilar_de_Soto
-- https://scholar.google.com/citations?user=yKHlp7cAAAAJ
-
 
 ## Risques méthodologiques
 
 - Observations biologiques biaisées.
 - Des données comportementales manquantes.
 - Les collisions réelles sont sous-déclarées.
+
+# 📦 Installation du Plugin
+
+## Depuis le ZIP
+
+1. [Télécharger le plugin en zip](https://github.com/yan-sln/Cetaceans-vs.-ships/blob/main/plugin.zip) ;
+2. Ouvrir QGIS ;
+3. Aller dans : `Extensions → Installer/Gérer les extensions`
+4. Choisir : `Installer depuis un ZIP`
+5. Sélectionner l'archive ;
+6. Activer le plugin.
+
+## Depuis les sources
+
+### Linux
+
+```bash
+ln -s /chemin/vers/plugin-qgis \
+~/.local/share/QGIS/QGIS4/profiles/default/python/plugins/plugin-qgis
+```
+
+### macOS
+
+```bash
+ln -s /chemin/vers/plugin-qgis \
+~/Library/Application\ Support/QGIS/QGIS4/profiles/default/python/plugins/plugin-qgis
+```
+
+### Windows
+
+Créer un lien symbolique ou copier le dossier dans :
+
+```text
+C:\Users\<user>\AppData\Roaming\QGIS\QGIS3\profiles\default\python\plugins\
+```
+
+Puis dans QGIS :
+
+```text
+Extensions → Gérer/Installer les extensions → Sécateur → Activer
+```
+
+# 🛠️ Développement
 
 ## Structure du projet
 
