@@ -517,7 +517,9 @@ class SimulationController(QObject):
             if layer is None or not layer.isValid():
                 continue
 
-            if layer.featureCount() == 0:
+            layer_extent = layer.extent()
+
+            if layer_extent.isEmpty():
                 continue
 
             transform = QgsCoordinateTransform(
@@ -526,7 +528,7 @@ class SimulationController(QObject):
                 transform_context,
             )
 
-            layer_extent = transform.transformBoundingBox(layer.extent())
+            layer_extent = transform.transformBoundingBox(layer_extent)
 
             if combined_extent is None:
                 combined_extent = QgsRectangle(layer_extent)
@@ -576,18 +578,24 @@ class SimulationController(QObject):
                 self.last_snapshot_time is not None
                 and simulation_time < self.last_snapshot_time
             ):
-                # Un restart recrée un monde et remet le temps/statistiques à zéro.
                 self.layer_manager.clearCollisionLayer()
                 self.entity_updater.clear_pending_collisions()
                 self.dock.updateStatistics(0, 0)
                 self.has_server_statistics = False
                 self._reset_runtime_clock()
+
             self.last_snapshot_time = simulation_time
+
             self.update_simulation_state(
                 message.get("state", "ready"),
                 simulation_time,
             )
+
             self.handle_message(message)
+
+            # Application du snapshot avant le zoom initial.
+            self.flush_pending_updates()
+            self.zoom_to_entities()
 
         elif message_type in ("entity_updates", "entity_delete", "collision"):
             self.handle_message(message)
