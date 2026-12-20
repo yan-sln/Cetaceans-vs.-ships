@@ -2,8 +2,10 @@ from qgis.core import (
     QgsFeature,
     QgsField,
     QgsGeometry,
+    QgsLineSymbol,
     QgsPointXY,
     QgsProject,
+    QgsSingleSymbolRenderer,
     QgsVectorLayer,
 )
 from qgis.PyQt.QtCore import QVariant
@@ -122,6 +124,18 @@ class LayerManager:
         configure_cetacean_symbology(self.cetaceans_layer)
         configure_vessel_symbology(self.ships_layer)
         configure_collision_symbology(self.collisions_layer)
+
+        # Symbologie des routes
+        route_symbol = QgsLineSymbol.createSimple(
+            {
+                "line_color": "#be94f7",
+                "line_width": "0.2",
+                "line_width_unit": "MM",
+            }
+        )
+
+        self.routes_layer.setRenderer(QgsSingleSymbolRenderer(route_symbol))
+        self.routes_layer.triggerRepaint()
 
         self._rebuildIndexes()
 
@@ -364,18 +378,6 @@ class LayerManager:
             for feature in self.collisions_layer.getFeatures()
             if bool(feature["fatal"])
         )
-
-    # ---------------------------------------------------------
-    # INSTRUMENTATION DE PERFORMANCE
-    # ---------------------------------------------------------
-
-    def _recordLayerOperation(self, role, operation, elapsed_ms, feature_count=0):
-        """Instrumentation désactivée : aucune collecte de métriques."""
-        return None
-
-    def consumePerformanceMetrics(self):
-        """Compatibilité interne; aucune métrique n'est collectée."""
-        return {}
 
     # ---------------------------------------------------------
     # ENTITES DYNAMIQUES

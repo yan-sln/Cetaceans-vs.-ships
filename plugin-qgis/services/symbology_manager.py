@@ -35,7 +35,7 @@ _VESSEL_SYMBOLS = {
 # Tailles en millimetres aux niveaux de zoom rapproches. Elles diminuent
 # automatiquement lorsque le denominateur de l'echelle augmente.
 CETACEAN_SYMBOL_SIZE_MM = 6
-VESSEL_SYMBOL_SIZE_MM = 7
+VESSEL_SYMBOL_SIZE_MM = 12
 COLLISION_SYMBOL_SIZE_MM = 6
 
 # Seuils d'echelle : plus le denominateur est grand, plus on est dezoome.
@@ -43,8 +43,8 @@ COLLISION_SYMBOL_SIZE_MM = 6
 _SYMBOL_SIZE_SCALE_EXPRESSION = """
 CASE
     WHEN @map_scale >= 1000000 THEN 2
-    WHEN @map_scale >= 500000 THEN 4.0
-    WHEN @map_scale >= 200000 THEN 4.0
+    WHEN @map_scale >= 500000 THEN 4
+    WHEN @map_scale >= 200000 THEN 6
     ELSE {base_size}
 END
 """
@@ -70,7 +70,7 @@ def _png_marker(image_path, size_mm, rotation_field=None):
     if rotation_field:
         raster_layer.setDataDefinedProperty(
             QgsSymbolLayer.PropertyAngle,
-            QgsProperty.fromExpression(f'"{rotation_field}" + 90')
+            QgsProperty.fromExpression(f'"{rotation_field}" + 90'),
         )
 
     return symbol
