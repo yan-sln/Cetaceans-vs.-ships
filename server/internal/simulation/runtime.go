@@ -226,8 +226,9 @@ func (r *Runtime) advance(ctx context.Context) {
 	}
 	now := time.Now()
 	forcePublish := r.state != EnCours
-	shouldPublish := forcePublish || r.cfg.PublishInterval <= 0 || r.lastPublish.IsZero() || now.Sub(r.lastPublish) >= r.cfg.PublishInterval
-	includeCetaceanMoves := forcePublish || r.cfg.CetaceanPublishInterval <= 0 || r.lastCetaceanPublish.IsZero() || now.Sub(r.lastCetaceanPublish) >= r.cfg.CetaceanPublishInterval
+	halfStep := time.Duration(float64(time.Second)/r.cfg.StepsPerSecond) / 2
+	shouldPublish := forcePublish || r.cfg.PublishInterval <= 0 || r.lastPublish.IsZero() || now.Sub(r.lastPublish) >= r.cfg.PublishInterval-halfStep
+	includeCetaceanMoves := forcePublish || r.cfg.CetaceanPublishInterval <= 0 || r.lastCetaceanPublish.IsZero() || now.Sub(r.lastCetaceanPublish) >= r.cfg.CetaceanPublishInterval-halfStep
 
 	var delta []EntityDTO
 	var collisions []Message
@@ -417,8 +418,7 @@ func (r *Runtime) changedEntitiesFilteredLocked(includeCetaceanMoves bool) []Ent
 		if ok && prev == k {
 			continue
 		}
-		if !includeCetaceanMoves && entity.EntityType == "cetacean" && ok &&
-			prev.alive == k.alive && prev.fleeing == k.fleeing && prev.state == k.state {
+		if !includeCetaceanMoves && entity.EntityType == "cetacean" && ok && prev.alive == k.alive {
 			continue
 		}
 		r.revisions[entity.ID]++

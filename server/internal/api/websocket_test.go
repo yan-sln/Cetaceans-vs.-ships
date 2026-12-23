@@ -40,4 +40,14 @@ func TestWSClientCoalescing(t *testing.T) {
 			t.Fatalf("ship_1 doit garder rev 2, obtenu %d", e.Revision)
 		}
 	}
+
+	// Alternance entités / statut pour éviter la famine d'un client lent.
+	c.enqueue(simulation.Message{Type: "entity_updates", Entities: []simulation.EntityDTO{{ID: "ship_1", Revision: 3}}})
+	c.enqueue(simulation.Message{Type: "simulation_status", State: simulation.EnCours})
+	m1, _ := c.popNext()
+	c.enqueue(simulation.Message{Type: "entity_updates", Entities: []simulation.EntityDTO{{ID: "ship_1", Revision: 4}}})
+	m2, _ := c.popNext()
+	if m1.Type != "entity_updates" || m2.Type != "simulation_status" {
+		t.Fatalf("alternance attendue entity_updates puis simulation_status, obtenu %q puis %q", m1.Type, m2.Type)
+	}
 }

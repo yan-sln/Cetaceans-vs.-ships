@@ -558,7 +558,9 @@ class LayerManager:
                 changed_values = {
                     name: value
                     for name, value in values.items()
-                    if name in field_indexes and cached_values.get(name) != value
+                    if name != "revision"
+                    and name in field_indexes
+                    and cached_values.get(name) != value
                 }
                 if changed_values:
                     attribute_changes[role][fid] = {

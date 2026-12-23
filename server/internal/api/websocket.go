@@ -30,6 +30,7 @@ type wsClient struct {
 	pendingEntities map[string]simulation.EntityDTO
 	pendingTime     float64
 	latestStatus    *simulation.Message
+	preferStatus    bool
 }
 
 func newWSClient(connection *websocket.Conn) *wsClient {
@@ -92,12 +93,13 @@ func (c *wsClient) popNext() (simulation.Message, bool) {
 		return msg, true
 	}
 
-	if len(c.pendingEntities) > 0 {
+	if len(c.pendingEntities) > 0 && (c.latestStatus == nil || !c.preferStatus) {
 		entities := make([]simulation.EntityDTO, 0, len(c.pendingEntities))
 		for _, entity := range c.pendingEntities {
 			entities = append(entities, entity)
 		}
 		clear(c.pendingEntities)
+		c.preferStatus = true
 		return simulation.Message{
 			Type:           "entity_updates",
 			SimulationTime: c.pendingTime,
@@ -108,6 +110,7 @@ func (c *wsClient) popNext() (simulation.Message, bool) {
 	if c.latestStatus != nil {
 		msg := *c.latestStatus
 		c.latestStatus = nil
+		c.preferStatus = false
 		return msg, true
 	}
 
@@ -184,6 +187,11 @@ func (h *Hub) writePump(client *wsClient) {
 			select {
 			case <-client.done:
 				return
+			case <-ticker.C:
+				_ = client.connection.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				if err := client.connection.WriteMessage(websocket.PingMessage, nil); err != nil {
+					return
+				}
 			default:
 			}
 			message, ok := client.popNext()

@@ -225,9 +225,13 @@ func TestPublishThrottleAndCetaceanFilter(t *testing.T) {
 	_ = r.Snapshot()
 
 	r.mu.Lock()
-	r.world.Env.UpdateWhale("w1", o.Add(env.Vec2{X: 50, Y: 0}), 0, 1, "foraging")
-	moved := r.changedEntitiesFilteredLocked(false)
+	// Déplacement + changement de state : différé tant que alive ne change pas.
 	r.world.Env.UpdateWhale("w1", o.Add(env.Vec2{X: 50, Y: 0}), 0, 1, "resting")
+	moved := r.changedEntitiesFilteredLocked(false)
+	// Changement d'état critique (alive) : bypass immédiat.
+	prev := r.last["cetacean_w1"]
+	prev.alive = false
+	r.last["cetacean_w1"] = prev
 	changed := r.changedEntitiesFilteredLocked(false)
 	r.mu.Unlock()
 	if len(moved) != 0 || len(changed) != 1 || changed[0].ID != "cetacean_w1" {
