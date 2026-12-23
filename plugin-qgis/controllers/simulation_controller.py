@@ -46,6 +46,8 @@ class SimulationController(QObject):
         self.last_snapshot_time = None
         self.confirmed_ship_speed = 0.0
         self.pending_ship_speed = None
+        self.confirmed_steps_per_second = 10.0
+        self.pending_steps_per_second = None
         self.has_server_statistics = False
 
         # Communication WebSocket.
@@ -96,6 +98,7 @@ class SimulationController(QObject):
         self.dock.pauseRequested.connect(self.pause_simulation)
         self.dock.resumeRequested.connect(self.resume_simulation)
         self.dock.restartRequested.connect(self.restart_simulation)
+        self.dock.simulationSpeedChanged.connect(self.change_simulation_speed)
         self.dock.speedChanged.connect(self.change_ship_speed)
         self.dock.routeSelected.connect(self.select_route_for_display)
 
@@ -137,6 +140,9 @@ class SimulationController(QObject):
         self.dock.updateSimulationStatus("Processus Go démarré - API en attente")
         self.dock.updateStatistics(0, 0)
         self.dock.updateTimes(0, "0 s")
+        self.confirmed_steps_per_second = 10.0
+        self.pending_steps_per_second = None
+        self.dock.setSimulationSpeed(10.0)
         self.dock.setSpeedLimit(0)
 
         # Premier contrôle immédiat, puis toutes les 2 secondes.
@@ -210,6 +216,16 @@ class SimulationController(QObject):
             except (TypeError, ValueError):
                 self.log_error("Valeur ship_speed_limit_kn invalide dans /health")
 
+        sps = data.get("steps_per_second")
+        if sps is not None and self.pending_steps_per_second is None:
+            try:
+                parsed_sps = float(sps)
+                if abs(parsed_sps - self.confirmed_steps_per_second) > 1e-6:
+                    self.confirmed_steps_per_second = parsed_sps
+                    self.dock.setSimulationSpeed(self.confirmed_steps_per_second)
+            except (TypeError, ValueError):
+                self.log_error("Valeur steps_per_second invalide dans /health")
+
     def handle_command_success(self, path, data):
         """Traite la confirmation d'une commande REST."""
 
@@ -241,6 +257,12 @@ class SimulationController(QObject):
                 self.dock.setSpeedLimit(self.confirmed_ship_speed)
                 self.pending_ship_speed = None
 
+        elif path == "/simulation/parameters/steps_per_second":
+            if self.pending_steps_per_second is not None:
+                self.confirmed_steps_per_second = self.pending_steps_per_second
+                self.pending_steps_per_second = None
+                self.dock.setSimulationSpeed(self.confirmed_steps_per_second)
+
     def handle_request_error(self, path, message):
         """Traite les erreurs HTTP."""
 
@@ -261,6 +283,11 @@ class SimulationController(QObject):
             self.pending_ship_speed = None
             self.dock.setSpeedLimit(self.confirmed_ship_speed)
             self.dock.setSpeedError(message)
+
+        if path == "/simulation/parameters/steps_per_second":
+            self.pending_steps_per_second = None
+            self.dock.setSimulationSpeed(self.confirmed_steps_per_second)
+            self.dock.setSimulationSpeedError(message)
 
         self.log_error(f"Erreur REST {path} : {message}")
 
@@ -372,6 +399,29 @@ class SimulationController(QObject):
                 self.dock.setSpeedLimit(self.confirmed_ship_speed)
             except (TypeError, ValueError):
                 self.log_error("Valeur ship_speed_limit_kn invalide")
+
+        sps = statistics.get("steps_per_second")
+        if sps is not None and self.pending_steps_per_second is None:
+            try:
+                parsed_sps = float(sps)
+                if abs(parsed_sps - self.confirmed_steps_per_second) > 1e-6:
+                    self.confirmed_steps_per_second = parsed_sps
+                    self.dock.setSimulationSpeed(self.confirmed_steps_per_second)
+            except (TypeError, ValueError):
+                self.log_error("Valeur steps_per_second invalide")
+
+    def change_simulation_speed(self, steps_per_second):
+        if not self.server_started or not self.api_ready:
+            self.dock.setSimulationSpeed(self.confirmed_steps_per_second)
+            return
+        if self.pending_steps_per_second is not None:
+            return
+        if abs(float(steps_per_second) - self.confirmed_steps_per_second) < 1e-6:
+            self.dock.setSimulationSpeed(self.confirmed_steps_per_second)
+            return
+        self.pending_steps_per_second = float(steps_per_second)
+        self.dock.setSimulationSpeedPending(self.pending_steps_per_second)
+        self.update_parameter("steps_per_second", self.pending_steps_per_second)
 
     def change_ship_speed(self, speed_knots):
         if not self.server_started or not self.api_ready:

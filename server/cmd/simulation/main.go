@@ -14,6 +14,7 @@ import (
 	"context"
 	"flag"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"os/signal"
@@ -34,6 +35,11 @@ func main() {
 	flag.Float64Var(&p.LimiteZMPV, "limite-zmpv", p.LimiteZMPV, "vitesse maximale (nœuds) dans la zone maritime particulièrement vulnérable (0 = aucune)")
 	flag.BoolVar(&p.Bruit, "bruit", p.Bruit, "les cétacés fuient le bruit des navires")
 	flag.Parse()
+	if math.IsNaN(*stepsPerSecond) || math.IsInf(*stepsPerSecond, 0) ||
+		*stepsPerSecond < simulation.MinStepsPerSecond || *stepsPerSecond > simulation.MaxStepsPerSecond {
+		log.Fatalf("-pas-par-seconde doit être compris entre %.0f et %.0f (reçu %v)",
+			simulation.MinStepsPerSecond, simulation.MaxStepsPerSecond, *stepsPerSecond)
+	}
 	p.Out = os.Stdout
 
 	factory := func() (*simulation.World, error) {

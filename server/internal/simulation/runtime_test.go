@@ -238,3 +238,37 @@ func TestPublishThrottleAndCetaceanFilter(t *testing.T) {
 		t.Fatalf("filtre cétacé invalide : moved=%+v changed=%+v", moved, changed)
 	}
 }
+
+func TestStepsPerSecondParameter(t *testing.T) {
+	r := newTestRuntime(t, 0)
+	for _, bad := range []any{0.0, -5.0, 999.0, "vite"} {
+		if err := r.SetParameter("steps_per_second", bad); err == nil {
+			t.Fatalf("valeur invalide acceptée : %v", bad)
+		}
+	}
+	if err := r.SetParameter("steps_per_second", 50.0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Restart(); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.StepsPerSecond(); got != 50.0 {
+		t.Fatalf("steps_per_second doit être conservé au Restart : obtenu %v", got)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Run(ctx)
+	}()
+	if err := r.SetParameter("steps_per_second", 100.0); err != nil {
+		cancel()
+		<-done
+		t.Fatal(err)
+	}
+	cancel()
+	<-done
+	if got := r.StepsPerSecond(); got != 100.0 {
+		t.Fatalf("attendu 100 pas/s, obtenu %v", got)
+	}
+}
