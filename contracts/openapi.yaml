@@ -35,6 +35,7 @@ paths:
                 status: ready
                 simulation_state: ready
                 simulation_time: 0
+                steps_per_second: 10
         "500":
           $ref: "#/components/responses/InternalServerError"
   /simulation/start:
@@ -95,7 +96,8 @@ paths:
       description: |
         Recrée le monde à partir de la configuration initiale (mêmes
         paramètres, même graine). Le temps simulé revient à zéro et un nouveau
-        snapshot est publié. Le paramètre ship_speed est conservé.
+        snapshot est publié. Les paramètres ship_speed et steps_per_second sont
+        conservés.
         Le chargement des données prend quelques secondes.
       operationId: restartSimulation
       responses:
@@ -119,6 +121,10 @@ paths:
         (nombre positif ou nul ; 0 = aucune limite). Elle s'ajoute aux limites
         des zones réglementées : la plus stricte s'applique. Elle prend effet
         au pas suivant et est conservée lors d'un redémarrage.
+
+        steps_per_second : cadence d'exécution de la simulation en pas par
+        seconde réelle (entre 1 et 200 ; 10 par défaut). Chaque pas reste
+        fixé à 60 s simulées (dt inchangé). Conservé lors d'un redémarrage.
       operationId: setSimulationParameter
       parameters:
         - name: name
@@ -127,7 +133,7 @@ paths:
           description: Nom du paramètre
           schema:
             type: string
-            enum: [ship_speed]
+            enum: [ship_speed, steps_per_second]
       requestBody:
         required: true
         content:
@@ -184,7 +190,7 @@ paths:
         behavior:
           - Un snapshot complet est envoyé à chaque nouvelle connexion.
           - Les messages entity_updates contiennent les entités modifiées.
-          - Un message simulation_status est envoyé après chaque pas et chaque commande.
+          - Un message simulation_status est envoyé au rythme de publication (plafonné à 50 ms) et après chaque commande.
           - Un message collision est envoyé pour chaque collision tirée ; il n'est pas coalescé.
           - Un redémarrage provoque la publication d'un nouveau snapshot.
           - Une reconnexion est suivie d'un snapshot de resynchronisation.
@@ -212,6 +218,9 @@ components:
           type: number
           format: double
           description: Temps simulé écoulé (s)
+        steps_per_second:
+          type: number
+          description: Cadence cible courante en pas par seconde réelle
     CommandResponse:
       type: object
       required: [success, message]
@@ -416,6 +425,7 @@ components:
             passager: {expected_encounters: 0.01, expected_collisions: 0.002, expected_deaths: 0.0018, collisions: 0, deaths: 0}
           total: {expected_encounters: 0.05, expected_collisions: 0.004, expected_deaths: 0.003, collisions: 0, deaths: 0}
           ship_speed_limit_kn: 0
+          steps_per_second: 10
     StatsEntry:
       type: object
       description: |
@@ -446,6 +456,9 @@ components:
         ship_speed_limit_kn:
           type: number
           description: Valeur courante du paramètre ship_speed (0 = aucune)
+        steps_per_second:
+          type: number
+          description: Cadence cible courante en pas par seconde réelle
     CollisionEvent:
       type: object
       required: [id, ship_id, cetacean_id, simulation_time, fatal, coordinates]

@@ -42,6 +42,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"status":           "ready",
 		"simulation_state": state,
 		"simulation_time":  simulationTime,
+		"steps_per_second": s.runtime.StepsPerSecond(),
 	})
 }
 

@@ -92,12 +92,22 @@ type StatsDTO struct {
 	Deaths             int     `json:"deaths"`
 }
 
+const (
+	MinStepsPerSecond = 1.0
+	MaxStepsPerSecond = 200.0
+)
+
+func stepInterval(sps float64) time.Duration {
+	return max(time.Millisecond, time.Duration(float64(time.Second)/sps))
+}
+
 // StatisticsDTO : indicateurs envoyés avec les messages "simulation_status".
 type StatisticsDTO struct {
 	Species          map[string]StatsDTO `json:"species"`
 	VesselTypes      map[string]StatsDTO `json:"vessel_types"`
 	Total            StatsDTO            `json:"total"`
 	ShipSpeedLimitKn float64             `json:"ship_speed_limit_kn"` // 0 = pas de limite
+	StepsPerSecond   float64             `json:"steps_per_second"`    // cadence cible (pas/s)
 }
 
 // Message WebSocket : snapshot, entity_updates, simulation_status ou collision.
@@ -124,13 +134,15 @@ type entityKey struct {
 // Runtime s'assure qu'un seul pas tourne à la fois et que les commandes
 // (paramètres, redémarrage) passent entre deux pas.
 type Runtime struct {
-	mu          sync.RWMutex
-	factory     WorldFactory
-	cfg         RuntimeConfig
-	world       *World
-	sim         *SimulationMA
-	state       State
-	shipSpeedKn float64 // paramètre ship_speed, gardé quand on fait Restart
+	mu             sync.RWMutex
+	factory        WorldFactory
+	cfg            RuntimeConfig
+	world          *World
+	sim            *SimulationMA
+	state          State
+	shipSpeedKn    float64 // paramètre ship_speed, gardé quand on fait Restart
+	stepsPerSecond float64 // paramètre steps_per_second, gardé quand on fait Restart
+	speedCh        chan float64
 
 	updates             chan Message
 	last                map[string]entityKey
@@ -150,7 +162,13 @@ func NewRuntime(factory WorldFactory, cfg RuntimeConfig) (*Runtime, error) {
 	if cfg.StepsPerSecond <= 0 || math.IsNaN(cfg.StepsPerSecond) || math.IsInf(cfg.StepsPerSecond, 0) {
 		cfg.StepsPerSecond = 10
 	}
-	r := &Runtime{factory: factory, cfg: cfg, updates: make(chan Message, 256)}
+	r := &Runtime{
+		factory:        factory,
+		cfg:            cfg,
+		stepsPerSecond: cfg.StepsPerSecond,
+		speedCh:        make(chan float64, 1),
+		updates:        make(chan Message, 256),
+	}
 	world, sim, err := r.build()
 	if err != nil {
 		return nil, err
@@ -193,13 +211,18 @@ func (r *Runtime) Updates() <-chan Message { return r.updates }
 // Run fait avancer la simulation à StepsPerSecond tant qu'elle tourne, jusqu'à
 // ce que le contexte soit annulé (on arrête alors les agents).
 func (r *Runtime) Run(ctx context.Context) {
-	ticker := time.NewTicker(time.Duration(float64(time.Second) / r.cfg.StepsPerSecond))
+	r.mu.RLock()
+	sps := r.stepsPerSecond
+	r.mu.RUnlock()
+	ticker := time.NewTicker(stepInterval(sps))
 	defer ticker.Stop()
 	defer r.Close()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case sps := <-r.speedCh:
+			ticker.Reset(stepInterval(sps))
 		case <-ticker.C:
 			r.advance(ctx)
 		}
@@ -226,7 +249,7 @@ func (r *Runtime) advance(ctx context.Context) {
 	}
 	now := time.Now()
 	forcePublish := r.state != EnCours
-	halfStep := time.Duration(float64(time.Second)/r.cfg.StepsPerSecond) / 2
+	halfStep := stepInterval(r.stepsPerSecond) / 2
 	shouldPublish := forcePublish || r.cfg.PublishInterval <= 0 || r.lastPublish.IsZero() || now.Sub(r.lastPublish) >= r.cfg.PublishInterval-halfStep
 	includeCetaceanMoves := forcePublish || r.cfg.CetaceanPublishInterval <= 0 || r.lastCetaceanPublish.IsZero() || now.Sub(r.lastCetaceanPublish) >= r.cfg.CetaceanPublishInterval-halfStep
 
@@ -338,6 +361,19 @@ func (r *Runtime) SetParameter(name string, value any) error {
 		r.world.Env.SetGlobalSpeedLimit(kn)
 		r.publishNow(r.statusLocked())
 		return nil
+	case "steps_per_second":
+		sps, ok := value.(float64)
+		if !ok || math.IsNaN(sps) || math.IsInf(sps, 0) || sps < MinStepsPerSecond || sps > MaxStepsPerSecond {
+			return fmt.Errorf("steps_per_second doit être compris entre %.0f et %.0f", MinStepsPerSecond, MaxStepsPerSecond)
+		}
+		r.stepsPerSecond = sps
+		select {
+		case <-r.speedCh:
+		default:
+		}
+		r.speedCh <- sps
+		r.publishNow(r.statusLocked())
+		return nil
 	default:
 		return fmt.Errorf("paramètre non pris en charge : %s", name)
 	}
@@ -348,6 +384,13 @@ func (r *Runtime) ShipSpeedLimit() float64 {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.shipSpeedKn
+}
+
+// StepsPerSecond renvoie la cadence cible actuelle (pas par seconde).
+func (r *Runtime) StepsPerSecond() float64 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.stepsPerSecond
 }
 
 // Status renvoie l'état et le temps simulé (s).
@@ -392,7 +435,12 @@ func (r *Runtime) statisticsLocked() StatisticsDTO {
 			ExpectedDeaths: s.ExpDeaths, Collisions: s.Collisions, Deaths: s.Deaths}
 	}
 	e := r.world.Env
-	out := StatisticsDTO{Species: map[string]StatsDTO{}, VesselTypes: map[string]StatsDTO{}, ShipSpeedLimitKn: r.shipSpeedKn}
+	out := StatisticsDTO{
+		Species:          map[string]StatsDTO{},
+		VesselTypes:      map[string]StatsDTO{},
+		ShipSpeedLimitKn: r.shipSpeedKn,
+		StepsPerSecond:   r.stepsPerSecond,
+	}
 	var total env.SpeciesStats
 	for sp, s := range e.Stats() {
 		out.Species[sp] = conv(s)
