@@ -46,8 +46,8 @@ func main() {
 	runtime, err := simulation.NewRuntime(factory, simulation.RuntimeConfig{
 		MaxStep:                 int(*days * 86400 / p.Dt),
 		StepsPerSecond:          *stepsPerSecond,
-		PublishInterval:         500 * time.Millisecond,
-		CetaceanPublishInterval: 2 * time.Second,
+		PublishInterval:         50 * time.Millisecond,
+		CetaceanPublishInterval: 500 * time.Millisecond,
 	})
 	if err != nil {
 		log.Fatalf("Initialisation du moteur impossible : %v", err)

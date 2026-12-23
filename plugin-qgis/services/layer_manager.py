@@ -625,7 +625,7 @@ class LayerManager:
 
             if new_features[role]:
                 layer.updateExtents()
-            if geometry_changes[role] or new_features[role]:
+            if geometry_changes[role] or attribute_changes[role] or new_features[role]:
                 layer.triggerRepaint()
 
     # ---------------------------------------------------------
