@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"testing"
+	"time"
 
 	"server/internal/collision"
 	"server/internal/env"
@@ -178,5 +179,62 @@ func TestSnapshotGeographicAndRevisions(t *testing.T) {
 	}
 	if b := bearingDegrees(0); b != 90 {
 		t.Fatalf("cap est = 90°, obtenu %v", b)
+	}
+}
+
+func TestPublishThrottleAndCetaceanFilter(t *testing.T) {
+	r, err := NewRuntime(testWorld, RuntimeConfig{MaxStep: 5, StepsPerSecond: 1000, PublishInterval: 10 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	drain := func() (out []Message) {
+		for {
+			select {
+			case m := <-r.Updates():
+				out = append(out, m)
+			default:
+				return out
+			}
+		}
+	}
+
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	drain()
+	r.advance(context.Background()) // 1er pas : publié
+	if got := drain(); len(got) != 2 || got[0].Type != "entity_updates" {
+		t.Fatalf("1er pas non publié : %+v", got)
+	}
+	r.advance(context.Background()) // 2e pas : bridé par PublishInterval
+	if got := drain(); len(got) != 0 {
+		t.Fatalf("2e pas devait être bridé : %+v", got)
+	}
+	if err := r.Pause(); err != nil {
+		t.Fatal(err)
+	}
+	if got := drain(); len(got) != 2 || got[0].Type != "entity_updates" || got[1].State != EnPause {
+		t.Fatalf("Pause devait flusher deltas + statut : %+v", got)
+	}
+
+	r.mu.Lock()
+	o := r.world.Env.Grid().Origin
+	r.world.Env.AddWhale(env.WhaleBody{ID: "w1", Species: "cachalot", Pos: o, Speed: 1, State: "foraging", Alive: true})
+	r.mu.Unlock()
+	_ = r.Snapshot()
+
+	r.mu.Lock()
+	// Déplacement + changement de state : différé tant que alive ne change pas.
+	r.world.Env.UpdateWhale("w1", o.Add(env.Vec2{X: 50, Y: 0}), 0, 1, "resting")
+	moved := r.changedEntitiesFilteredLocked(false)
+	// Changement d'état critique (alive) : bypass immédiat.
+	prev := r.last["cetacean_w1"]
+	prev.alive = false
+	r.last["cetacean_w1"] = prev
+	changed := r.changedEntitiesFilteredLocked(false)
+	r.mu.Unlock()
+	if len(moved) != 0 || len(changed) != 1 || changed[0].ID != "cetacean_w1" {
+		t.Fatalf("filtre cétacé invalide : moved=%+v changed=%+v", moved, changed)
 	}
 }

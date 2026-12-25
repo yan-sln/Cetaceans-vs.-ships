@@ -18,6 +18,9 @@ from ..services.websocket_client import WebSocketClient
 class SimulationController(QObject):
     """Coordonne le moteur, les communications et les couches QGIS."""
 
+    REFRESH_INTERVAL_MS = 50
+    DRAWING_RETRY_INTERVAL_MS = 20
+
     def __init__(self, layer_manager, dock, iface, parent=None):
         super().__init__(parent)
 
@@ -78,7 +81,8 @@ class SimulationController(QObject):
 
         # Actualisation des données QGIS.
         self.refresh_timer = QTimer(self)
-        self.refresh_timer.setInterval(100)
+        self.refresh_timer.setSingleShot(True)
+        self.refresh_timer.setInterval(self.REFRESH_INTERVAL_MS)
         self.refresh_timer.timeout.connect(self.flush_pending_updates)
 
         self.clock_timer = QTimer(self)
@@ -400,25 +404,39 @@ class SimulationController(QObject):
 
     def flush_pending_updates(self):
         """Applique les mises à jour en attente aux couches QGIS."""
-        if not self.entity_updater.has_pending_updates():
-            return
-
-        batch = self.entity_updater.get_pending_batch()
-
+        next_interval = self.REFRESH_INTERVAL_MS
         try:
-            self.layer_manager.applyBatch(batch)
+            if not self.entity_updater.has_pending_updates():
+                return
 
-            # Les données ne sont appliquées qu'après une application réussie.
-            self.entity_updater.acknowledge_batch()
-            self.update_entity_counts()
-            if not self.has_server_statistics:
-                self.dock.updateStatistics(
-                    self.layer_manager.collisions_layer.featureCount(),
-                    self.layer_manager.countFatalCollisions(),
-                )
-        except Exception as error:
-            # Le lot reste en attente et sera retenté au prochain tick.
-            self.log_error(f"Erreur de mise à jour des couches : {error}")
+            canvas = self.iface.mapCanvas() if self.iface is not None else None
+            if (
+                canvas is not None
+                and canvas.isDrawing()
+                and self.entity_updater.pending_snapshot is None
+            ):
+                next_interval = self.DRAWING_RETRY_INTERVAL_MS
+                return
+
+            batch = self.entity_updater.get_pending_batch()
+
+            try:
+                self.layer_manager.applyBatch(batch)
+
+                # Les données ne sont appliquées qu'après une application réussie.
+                self.entity_updater.acknowledge_batch()
+                self.update_entity_counts()
+                if not self.has_server_statistics:
+                    self.dock.updateStatistics(
+                        self.layer_manager.collisions_layer.featureCount(),
+                        self.layer_manager.countFatalCollisions(),
+                    )
+            except Exception as error:
+                # Le lot reste en attente et sera retenté au prochain tick.
+                self.log_error(f"Erreur de mise à jour des couches : {error}")
+        finally:
+            if self.websocket_client.is_connected:
+                self.refresh_timer.start(next_interval)
 
     def update_entity_counts(self):
         """Lit les compteurs des couches mémoire après une mise à jour."""
@@ -561,7 +579,7 @@ class SimulationController(QObject):
 
         # Le snapshot initial va arriver automatiquement.
         # On démarre le rafraîchissement QGIS.
-        self.refresh_timer.start()
+        self.refresh_timer.start(self.REFRESH_INTERVAL_MS)
 
     def handle_websocket_disconnected(self):
         QgsMessageLog.logMessage(

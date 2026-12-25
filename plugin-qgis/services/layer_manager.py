@@ -558,7 +558,9 @@ class LayerManager:
                 changed_values = {
                     name: value
                     for name, value in values.items()
-                    if name in field_indexes and cached_values.get(name) != value
+                    if name != "revision"
+                    and name in field_indexes
+                    and cached_values.get(name) != value
                 }
                 if changed_values:
                     attribute_changes[role][fid] = {
@@ -623,8 +625,9 @@ class LayerManager:
                         point.y(),
                     )
 
-            if geometry_changes[role] or new_features[role]:
+            if new_features[role]:
                 layer.updateExtents()
+            if geometry_changes[role] or attribute_changes[role] or new_features[role]:
                 layer.triggerRepaint()
 
     # ---------------------------------------------------------
