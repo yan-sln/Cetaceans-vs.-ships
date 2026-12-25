@@ -21,10 +21,13 @@ Au lancement, le serveur charge les données de `data/` et construit le scénari
 - `POST /simulation/resume`
 - `POST /simulation/restart`
 - `PUT /simulation/parameters/ship_speed` avec `{"value": 10}`
+- `PUT /simulation/parameters/steps_per_second` avec `{"value": 50}`
 
 Les commandes renvoient `{"success": true, "message": "..."}` ou un code HTTP d'erreur avec `success: false`.
 
 **`ship_speed`** : vitesse maximale de tous les navires, partout, **en nœuds** (nombre ≥ 0 ; `0` = aucune limite). Elle s'ajoute aux limites des zones réglementées (10 nœuds dans la réserve intégrale de La Palma, par exemple) : la plus stricte s'applique. Elle prend effet au pas suivant et est conservée lors d'un `restart`.
+
+**`steps_per_second`** : cadence d'exécution en pas par seconde réelle (entre 1 et 200 ; 10 par défaut). Chaque pas reste fixé à 60 s simulées (`dt` inchangé). Conservé lors d'un `restart`.
 
 **`restart`** recrée le monde avec les mêmes options (même graine) : il prend quelques secondes.
 
@@ -42,12 +45,12 @@ Chaque entité possède `id`, `entity_type`, `revision`, `coordinates`, `rotatio
 - `extra` d'un navire : `speed` (m/s), `speed_kn`, `length` (m), `vessel_type` (`passager`, `cargo`, `petrolier`, `peche`, `autre`, `petit`, `observation`), `size_class` (`S`, `M`, `L`, `XL`).
 - `extra` d'un cétacé : `speed` (m/s), `species`, `size` (longueur en m), `alive`, `state` (état comportemental), `fleeing` (fuit le bruit des navires).
 - Routes (dans le `snapshot`) : `id`, `name`, `vessel_type`, `waypoints` (objets `longitude`/`latitude`) et `coordinates` (même points, `[longitude, latitude]`, format lu par `LayerManager.loadRoutes`).
-- `simulation_status` : `state`, `simulation_time` (s) et `statistics` : par espèce (`species`), par type de navire (`vessel_types`) et au total, les rencontres, collisions et morts attendues (`expected_*`, espérances) et les collisions et morts tirées (`collisions`, `deaths`), ainsi que `ship_speed_limit_kn`.
+- `simulation_status` : `state`, `simulation_time` (s) et `statistics` : par espèce (`species`), par type de navire (`vessel_types`) et au total, les rencontres, collisions et morts attendues (`expected_*`, espérances) et les collisions et morts tirées (`collisions`, `deaths`), ainsi que `ship_speed_limit_kn` et `steps_per_second`.
 - `collision` : `{"type": "collision", "simulation_time": …, "event": {"id": "collision_<run>_001", "ship_id": …, "cetacean_id": …, "simulation_time": …, "fatal": …, "coordinates": {…}, "extra": {"species", "vessel_type", "speed_kn", "size_class"}}}`, format lu par `EntityUpdater` et `LayerManager.addCollisions`. L'identifiant contient un préfixe propre à chaque monde (`<run>`), car le plugin ignore une collision dont l'identifiant est déjà dans sa couche : sans lui, les collisions d'après un redémarrage seraient perdues.
 
 ## Limites de cette intégration
 
-1. Le volume n'est pas encore réduit : à chaque pas, toutes les entités qui ont bougé sont envoyées (environ 2 600, 0,8 Mo). À régler plus tard (fréquence d'envoi, cétacés en option).
-2. Seul le paramètre `ship_speed` est pris en charge par l'API ; les autres options de scénario se règlent au lancement du serveur.
+1. La diffusion WebSocket est plafonnée par horloge réelle (`PublishInterval = 50 ms`, soit 20 Hz max) et les simples déplacements de cétacés sont espacés (`CetaceanPublishInterval = 500 ms`, bypass immédiat si `alive` change).
+2. Seuls les paramètres `ship_speed` et `steps_per_second` sont pris en charge par l'API ; les autres options de scénario se règlent au lancement du serveur.
 3. Le moteur exécute une goroutine par agent, synchronisées pas à pas. Le runtime garantit qu'un seul pas tourne à la fois et que les commandes s'appliquent entre deux pas.
-4. Les mises à jour d'entités sont coalescibles. En cas de client WebSocket trop lent, la connexion est fermée ; le client doit se reconnecter et demander un nouveau snapshot.
+4. Les mises à jour d'entités et `simulation_status` sont coalescés par `wsClient` (dernier état gagne, avec alternance pour éviter la famine du statut) sans déconnecter les clients lents ; `snapshot` et `collision` passent par une file fiable.

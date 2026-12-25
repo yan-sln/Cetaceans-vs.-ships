@@ -19,8 +19,17 @@ class SimulationDock(QDockWidget):
     pauseRequested = pyqtSignal()
     resumeRequested = pyqtSignal()
     restartRequested = pyqtSignal()
+    simulationSpeedChanged = pyqtSignal(float)
     speedChanged = pyqtSignal(float)
     routeSelected = pyqtSignal(str)
+
+    SIMULATION_SPEED_PRESETS = (
+        ("x0.5", 5.0),
+        ("x1", 10.0),
+        ("x2", 20.0),
+        ("x5", 50.0),
+        ("x10", 100.0),
+    )
 
     def __init__(self, parent=None):
         super().__init__("Cetaceans vs Ships", parent)
@@ -87,6 +96,29 @@ class SimulationDock(QDockWidget):
         controls.setEnabled(False)
         self.controls_group = controls
 
+        # Vitesse de simulation (cadence en pas/s, dt reste fixé à 60 s).
+        sim_speed_group = QGroupBox("Vitesse de simulation")
+        sim_speed_layout = QVBoxLayout(sim_speed_group)
+        sim_speed_row = QHBoxLayout()
+
+        self.sim_speed_buttons = {}
+        for label, sps in self.SIMULATION_SPEED_PRESETS:
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setChecked(sps == 10.0)
+            button.clicked.connect(
+                lambda checked, value=sps: self._select_sim_speed(value, checked)
+            )
+            sim_speed_row.addWidget(button)
+            self.sim_speed_buttons[sps] = button
+
+        self.sim_speed_state_label = QLabel(self._format_sim_speed(10.0))
+        sim_speed_layout.addLayout(sim_speed_row)
+        sim_speed_layout.addWidget(self.sim_speed_state_label)
+
+        self.sim_speed_group = sim_speed_group
+        sim_speed_group.setEnabled(False)
+
         # Vitesse maximale des navires.
         # 0 signifie : aucune limite globale.
         speed_group = QGroupBox("Vitesse maximale des navires")
@@ -150,6 +182,7 @@ class SimulationDock(QDockWidget):
         self.layout.addWidget(self.simulation_status_label)
         self.layout.addWidget(metrics)
         self.layout.addWidget(controls)
+        self.layout.addWidget(sim_speed_group)
         self.layout.addWidget(speed_group)
         self.layout.addWidget(routes_group)
         self.layout.addWidget(self.layers_label)
@@ -161,6 +194,27 @@ class SimulationDock(QDockWidget):
     def _emit_speed(self):
         """Envoie la valeur saisie au contrôleur."""
         self.speedChanged.emit(float(self.speed_input.value()))
+
+    @staticmethod
+    def _format_sim_speed(steps_per_second):
+        sps = float(steps_per_second)
+        minutes = int(round(sps))
+        if minutes >= 60:
+            hours, rem = divmod(minutes, 60)
+            sim_label = f"{hours} h {rem:02d}" if rem else f"{hours} h"
+        else:
+            sim_label = f"{minutes} min"
+        return f"{sps:g} pas/s ({sim_label} simulées / s)"
+
+    def _select_sim_speed(self, steps_per_second, checked):
+        if not checked:
+            self.sim_speed_buttons[steps_per_second].setChecked(True)
+            return
+
+        for value, button in self.sim_speed_buttons.items():
+            button.setChecked(value == steps_per_second)
+
+        self.simulationSpeedChanged.emit(float(steps_per_second))
 
     def _select_route(self, route, checked):
         if not checked:
@@ -232,10 +286,14 @@ class SimulationDock(QDockWidget):
         self.api_ready = bool(ready)
 
         self.controls_group.setEnabled(ready)
+        self.sim_speed_group.setEnabled(ready)
         self.speed_group.setEnabled(ready)
         self.routes_group.setEnabled(ready)
 
         if not ready:
+            for button in self.sim_speed_buttons.values():
+                button.setEnabled(False)
+
             for button in self.route_buttons.values():
                 button.setEnabled(False)
 
@@ -247,6 +305,9 @@ class SimulationDock(QDockWidget):
             ):
                 button.setEnabled(False)
         else:
+            for button in self.sim_speed_buttons.values():
+                button.setEnabled(True)
+
             for button in self.route_buttons.values():
                 button.setEnabled(True)
 
@@ -297,6 +358,26 @@ class SimulationDock(QDockWidget):
             message = "Envoi de la suppression de limite…"
 
         self.speed_state_label.setText(message)
+
+    def setSimulationSpeed(self, steps_per_second):
+        """Met à jour la cadence confirmée par le serveur."""
+        sps = float(steps_per_second)
+        for value, button in self.sim_speed_buttons.items():
+            button.setChecked(abs(value - sps) < 1e-6)
+        self.sim_speed_group.setEnabled(getattr(self, "api_ready", False))
+        self.sim_speed_state_label.setText(self._format_sim_speed(sps))
+
+    def setSimulationSpeedPending(self, steps_per_second):
+        """Indique qu'un changement de cadence est en cours d'envoi."""
+        self.sim_speed_group.setEnabled(False)
+        self.sim_speed_state_label.setText(
+            f"Envoi de {float(steps_per_second):g} pas/s…"
+        )
+
+    def setSimulationSpeedError(self, message):
+        """Affiche l'erreur et réactive les boutons de cadence."""
+        self.sim_speed_group.setEnabled(getattr(self, "api_ready", False))
+        self.sim_speed_state_label.setText(f"Erreur : {message}")
 
     def setSpeedError(self, message):
         """Affiche l'erreur et autorise une nouvelle tentative."""
