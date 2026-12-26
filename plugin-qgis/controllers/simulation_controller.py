@@ -244,11 +244,13 @@ class SimulationController(QObject):
             self.update_simulation_state("running")
 
         elif path == "/simulation/restart":
+            # Les collisions sont des  événements ponctuels:
+            # ils ne sont pas suivis par le server, on les nettoie
+            self.layer_manager.clearCollisionLayer()
+            self.entity_updater.clear_pending_collisions()
             self._reset_runtime_clock()
             self.has_server_statistics = False
             self.dock.updateStatistics(0, 0)
-            # On conserve l'ancien temps jusqu'au snapshot du nouveau monde :
-            # il permet de détecter le reset et d'effacer les anciennes collisions.
             self.update_simulation_state("ready")
 
         elif path == "/simulation/parameters/ship_speed":
