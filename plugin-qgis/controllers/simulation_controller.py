@@ -497,8 +497,14 @@ class SimulationController(QObject):
                 self.entity_updater.acknowledge_batch()
                 self.update_entity_counts()
                 if not self.has_server_statistics:
+                    collisions_layer = self.layer_manager.collisions_layer
+                    collision_count = (
+                        collisions_layer.featureCount()
+                        if self.layer_manager.isLayerValid(collisions_layer)
+                        else 0
+                    )
                     self.dock.updateStatistics(
-                        self.layer_manager.collisions_layer.featureCount(),
+                        collision_count,
                         self.layer_manager.countFatalCollisions(),
                     )
             except Exception as error:
@@ -510,17 +516,13 @@ class SimulationController(QObject):
 
     def update_entity_counts(self):
         """Lit les compteurs des couches mémoire après une mise à jour."""
-        layers = {
-            "routes": self.layer_manager.routes_layer,
-            "ships": self.layer_manager.ships_layer,
-            "cetaceans": self.layer_manager.cetaceans_layer,
-            "collisions": self.layer_manager.collisions_layer,
-        }
+        layers = self.layer_manager.getLayers()
         counts = {
             name: layer.featureCount()
             for name, layer in layers.items()
-            if layer is not None and layer.isValid()
+            if self.layer_manager.isLayerValid(layer)
         }
+        self.dock.updateLayerStatus(layers)
         self.dock.updateEntityCounts(counts)
 
     # ---------------------------------------------------------
@@ -608,7 +610,7 @@ class SimulationController(QObject):
         combined_extent = None
 
         for layer in layers:
-            if layer is None or not layer.isValid():
+            if not self.layer_manager.isLayerValid(layer):
                 continue
 
             layer_extent = layer.extent()
