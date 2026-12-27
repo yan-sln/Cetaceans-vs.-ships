@@ -117,13 +117,15 @@ def _configure_categorized_png_symbology(
 
 def configure_cetacean_symbology(layer):
     """Symbologie des cétacés, catégorisée par le champ ``species``."""
+    # Sans rotation : les icônes sont de profil et les changements de cap
+    # locaux des cétacés rendent l'affichage visuellement haché.
     _configure_categorized_png_symbology(
         layer=layer,
         field_name="species",
         symbol_directory=_RESOURCES_DIR / "symbol" / "cetaceans",
         symbol_mapping=_CETACEAN_SYMBOLS,
         symbol_size_mm=CETACEAN_SYMBOL_SIZE_MM,
-        rotation_field="rotation",
+        rotation_field=None,
     )
 
 
