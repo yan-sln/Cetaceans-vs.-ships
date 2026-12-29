@@ -30,6 +30,13 @@ class LayerManager:
 
     PROPERTY_KEY = "cetaceans_vs_ships/role"
 
+    _ROLE_ATTRS = {
+        "routes": "routes_layer",
+        "ships": "ships_layer",
+        "cetaceans": "cetaceans_layer",
+        "collisions": "collisions_layer",
+    }
+
     LAYER_DEFINITIONS = {
         "routes": {
             "geometry": "LineString",
@@ -99,6 +106,40 @@ class LayerManager:
         # lorsque une valeur n'a pas changé entre deux lots.
         self.entity_attribute_cache = {"ships": {}, "cetaceans": {}}
         self.entity_coordinate_cache = {"ships": {}, "cetaceans": {}}
+
+    @staticmethod
+    def isLayerValid(layer):
+        """Indique si la couche QGIS existe encore côté C++ et reste valide."""
+        if layer is None:
+            return False
+        try:
+            return bool(layer.isValid())
+        except RuntimeError:
+            return False
+
+    def _getLiveLayer(self, role):
+        """Retourne la couche si elle est valide, sinon nettoie son état."""
+        layer = getattr(self, self._ROLE_ATTRS[role])
+        if self.isLayerValid(layer):
+            return layer
+        if layer is not None:
+            setattr(self, self._ROLE_ATTRS[role], None)
+            self.field_indexes.pop(role, None)
+            if role == "ships":
+                self.ship_fids.clear()
+                self.entity_attribute_cache["ships"].clear()
+                self.entity_coordinate_cache["ships"].clear()
+            elif role == "cetaceans":
+                self.cetacean_fids.clear()
+                self.entity_attribute_cache["cetaceans"].clear()
+                self.entity_coordinate_cache["cetaceans"].clear()
+            elif role == "collisions":
+                self.collision_fids.clear()
+        return None
+
+    def getLayers(self):
+        """Retourne les quatre couches encore valides (ou None)."""
+        return {role: self._getLiveLayer(role) for role in self._ROLE_ATTRS}
 
     # ---------------------------------------------------------
     # INITIALISATION
@@ -197,9 +238,15 @@ class LayerManager:
         """Retrouve une couche appartenant au plugin."""
 
         for layer in self.project.mapLayers().values():
-            if layer.customProperty(self.PROPERTY_KEY) == role:
-                if isinstance(layer, QgsVectorLayer) and layer.isValid():
+            if not self.isLayerValid(layer):
+                continue
+            try:
+                if layer.customProperty(self.PROPERTY_KEY) == role and isinstance(
+                    layer, QgsVectorLayer
+                ):
                     return layer
+            except RuntimeError:
+                continue
 
         return None
 
@@ -260,27 +307,22 @@ class LayerManager:
     def _rebuildIndexes(self):
         """Reconstruit les correspondances identifiant / FID."""
 
-        self.ship_fids = self._buildIndex(
-            self.ships_layer,
-            "entity_id",
-        )
+        ships_layer = self._getLiveLayer("ships")
+        cetaceans_layer = self._getLiveLayer("cetaceans")
+        collisions_layer = self._getLiveLayer("collisions")
 
-        self.cetacean_fids = self._buildIndex(
-            self.cetaceans_layer,
-            "entity_id",
-        )
-
-        self.collision_fids = self._buildIndex(
-            self.collisions_layer,
-            "event_id",
-        )
+        self.ship_fids = self._buildIndex(ships_layer, "entity_id")
+        self.cetacean_fids = self._buildIndex(cetaceans_layer, "entity_id")
+        self.collision_fids = self._buildIndex(collisions_layer, "event_id")
 
         self.entity_attribute_cache = {"ships": {}, "cetaceans": {}}
         self.entity_coordinate_cache = {"ships": {}, "cetaceans": {}}
         for role, layer in (
-            ("ships", self.ships_layer),
-            ("cetaceans", self.cetaceans_layer),
+            ("ships", ships_layer),
+            ("cetaceans", cetaceans_layer),
         ):
+            if layer is None:
+                continue
             fields = self.field_indexes.get(role)
             if fields is None:
                 fields = {field.name(): i for i, field in enumerate(layer.fields())}
@@ -302,6 +344,8 @@ class LayerManager:
 
     @staticmethod
     def _buildIndex(layer, field_name):
+        if layer is None:
+            return {}
         index = {}
 
         for feature in layer.getFeatures():
@@ -333,7 +377,7 @@ class LayerManager:
         ]
         """
 
-        if self.routes_layer.featureCount() > 0:
+        if self._getLiveLayer("routes") is None or self.routes_layer.featureCount() > 0:
             return
 
         features = []
@@ -379,7 +423,7 @@ class LayerManager:
         Le serveur actuel fournit des routes métier telles que cargo_01 :
         aucune correspondance A/B/C n'est donc supposée arbitrairement.
         """
-        if self.routes_layer is None or not self.routes_layer.isValid():
+        if self._getLiveLayer("routes") is None:
             return False
 
         key = str(route_key).upper()
@@ -406,13 +450,13 @@ class LayerManager:
         return True
 
     def showAllRoutes(self):
-        if self.routes_layer is not None and self.routes_layer.isValid():
+        if self._getLiveLayer("routes") is not None:
             self.routes_layer.setSubsetString("")
             self.routes_layer.triggerRepaint()
 
     def clearCollisionLayer(self):
         """Vide uniquement les événements de collision, par exemple après restart."""
-        if self.collisions_layer is None or not self.collisions_layer.isValid():
+        if self._getLiveLayer("collisions") is None:
             self.collision_fids.clear()
             return
         fids = [feature.id() for feature in self.collisions_layer.getFeatures()]
@@ -423,7 +467,7 @@ class LayerManager:
         self.collisions_layer.triggerRepaint()
 
     def countFatalCollisions(self):
-        if self.collisions_layer is None or not self.collisions_layer.isValid():
+        if self._getLiveLayer("collisions") is None:
             return 0
         return sum(
             1
@@ -466,9 +510,12 @@ class LayerManager:
         """
 
         providers = {
-            "ships": self.ships_layer,
-            "cetaceans": self.cetaceans_layer,
+            role: layer
+            for role in ("ships", "cetaceans")
+            if (layer := self._getLiveLayer(role)) is not None
         }
+        if not providers:
+            return
 
         indexes = {
             "ships": self.ship_fids,
@@ -506,6 +553,8 @@ class LayerManager:
 
         for entity in entities:
             role = self._getEntityLayer(entity)
+            if role not in providers:
+                continue
 
             layer = providers[role]
             index = indexes[role]
@@ -637,10 +686,13 @@ class LayerManager:
     def deleteEntities(self, identifiers):
         """Supprime les entités indiquées dans les couches dynamiques."""
 
-        for role, layer, index in (
-            ("ships", self.ships_layer, self.ship_fids),
-            ("cetaceans", self.cetaceans_layer, self.cetacean_fids),
+        for role, index in (
+            ("ships", self.ship_fids),
+            ("cetaceans", self.cetacean_fids),
         ):
+            layer = self._getLiveLayer(role)
+            if layer is None:
+                continue
             fids = []
 
             for identifier in identifiers:
@@ -667,6 +719,8 @@ class LayerManager:
 
     def addCollisions(self, events):
         """Ajoute les événements de collision."""
+        if self._getLiveLayer("collisions") is None:
+            return
 
         features = []
 
@@ -725,6 +779,8 @@ class LayerManager:
 
         Les entités absentes du snapshot sont supprimées.
         """
+        if any(self._getLiveLayer(role) is None for role in self._ROLE_ATTRS):
+            self.initializeLayers()
 
         entities = snapshot.get("entities", [])
 
@@ -780,11 +836,12 @@ class LayerManager:
         La couche des routes est conservée.
         """
 
-        for layer, index in (
-            (self.ships_layer, self.ship_fids),
-            (self.cetaceans_layer, self.cetacean_fids),
-            (self.collisions_layer, self.collision_fids),
+        for role, index in (
+            ("ships", self.ship_fids),
+            ("cetaceans", self.cetacean_fids),
+            ("collisions", self.collision_fids),
         ):
+            layer = self._getLiveLayer(role)
             if layer is None:
                 continue
 
@@ -809,15 +866,9 @@ class LayerManager:
     def clearAllLayers(self):
         """Supprime toutes les features des quatre couches."""
 
-        layers = (
-            self.routes_layer,
-            self.ships_layer,
-            self.cetaceans_layer,
-            self.collisions_layer,
-        )
-
-        for layer in layers:
-            if layer is None or not layer.isValid():
+        for role in self._ROLE_ATTRS:
+            layer = self._getLiveLayer(role)
+            if layer is None:
                 continue
 
             feature_ids = [feature.id() for feature in layer.getFeatures()]
