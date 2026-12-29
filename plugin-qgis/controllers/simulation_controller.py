@@ -12,6 +12,7 @@ from qgis.PyQt.QtCore import QObject, QTimer
 from ..services.entity_updater import EntityUpdater
 from ..services.http_client import HttpClient
 from ..services.server_manager import ServerManager
+from ..services.symbology_manager import update_cetacean_symbology_for_scale
 from ..services.websocket_client import WebSocketClient
 
 
@@ -102,6 +103,10 @@ class SimulationController(QObject):
         self.dock.speedChanged.connect(self.change_ship_speed)
         self.dock.routeSelected.connect(self.select_route_for_display)
 
+        canvas = self.iface.mapCanvas() if self.iface is not None else None
+        if canvas is not None:
+            canvas.scaleChanged.connect(self.update_cetacean_symbology_scale)
+
     def initialize(self):
         """Aucune connexion ni couche créée au chargement du plugin."""
         pass
@@ -120,6 +125,9 @@ class SimulationController(QObject):
             layers = self.layer_manager.initializeLayers()
             self.dock.updateLayerStatus(layers)
             self.update_entity_counts()
+            canvas = self.iface.mapCanvas() if self.iface is not None else None
+            if canvas is not None:
+                self.update_cetacean_symbology_scale(canvas.scale())
 
         except Exception as error:
             self.dock.updateSimulationStatus(
@@ -435,6 +443,16 @@ class SimulationController(QObject):
         self.dock.setSpeedPending(self.pending_ship_speed)
         self.update_parameter("ship_speed", self.pending_ship_speed)
 
+    def update_cetacean_symbology_scale(self, map_scale):
+        """Bascule les cétacés entre points colorés (dézoomé) et PNG (zoomé)."""
+        try:
+            update_cetacean_symbology_for_scale(
+                self.layer_manager.cetaceans_layer,
+                float(map_scale),
+            )
+        except (TypeError, ValueError, RuntimeError):
+            pass
+
     def select_route_for_display(self, route_key):
         try:
             visible = self.layer_manager.showRouteAlternative(route_key)
@@ -550,6 +568,12 @@ class SimulationController(QObject):
     # ---------------------------------------------------------
 
     def shutdown(self):
+        canvas = self.iface.mapCanvas() if self.iface is not None else None
+        if canvas is not None:
+            try:
+                canvas.scaleChanged.disconnect(self.update_cetacean_symbology_scale)
+            except (TypeError, RuntimeError):
+                pass
         self.health_timer.stop()
         self.clock_timer.stop()
         self._stop_runtime_clock()
