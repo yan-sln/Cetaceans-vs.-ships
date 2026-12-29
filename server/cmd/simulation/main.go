@@ -53,7 +53,7 @@ func main() {
 		MaxStep:                 int(*days * 86400 / p.Dt),
 		StepsPerSecond:          *stepsPerSecond,
 		PublishInterval:         50 * time.Millisecond,
-		CetaceanPublishInterval: 500 * time.Millisecond,
+		CetaceanPublishInterval: 250 * time.Millisecond,
 	})
 	if err != nil {
 		log.Fatalf("Initialisation du moteur impossible : %v", err)

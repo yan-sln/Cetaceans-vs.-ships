@@ -50,7 +50,7 @@ Chaque entité possède `id`, `entity_type`, `revision`, `coordinates`, `rotatio
 
 ## Limites de cette intégration
 
-1. La diffusion WebSocket est plafonnée par horloge réelle (`PublishInterval = 50 ms`, soit 20 Hz max) et les simples déplacements de cétacés sont espacés (`CetaceanPublishInterval = 500 ms`, bypass immédiat si `alive` change).
+1. La diffusion WebSocket est plafonnée par horloge réelle (`PublishInterval = 50 ms`, soit 20 Hz max) et les simples déplacements de cétacés sont espacés (`CetaceanPublishInterval = 250 ms`, bypass immédiat si `alive` change).
 2. Seuls les paramètres `ship_speed` et `steps_per_second` sont pris en charge par l'API ; les autres options de scénario se règlent au lancement du serveur.
 3. Le moteur exécute une goroutine par agent, synchronisées pas à pas. Le runtime garantit qu'un seul pas tourne à la fois et que les commandes s'appliquent entre deux pas.
 4. Les mises à jour d'entités et `simulation_status` sont coalescés par `wsClient` (dernier état gagne, avec alternance pour éviter la famine du statut) sans déconnecter les clients lents ; `snapshot` et `collision` passent par une file fiable.
