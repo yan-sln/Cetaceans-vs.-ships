@@ -39,10 +39,11 @@ func (s *Server) routes() {
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	state, simulationTime := s.runtime.Status()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":           "ready",
-		"simulation_state": state,
-		"simulation_time":  simulationTime,
-		"steps_per_second": s.runtime.StepsPerSecond(),
+		"status":              "ready",
+		"simulation_state":    state,
+		"simulation_time":     simulationTime,
+		"steps_per_second":    s.runtime.StepsPerSecond(),
+		"ship_speed_limit_kn": s.runtime.ShipSpeedLimit(),
 	})
 }
 
