@@ -29,6 +29,7 @@ class SimulationDock(QDockWidget):
         ("x2", 20.0),
         ("x5", 50.0),
         ("x10", 100.0),
+        ("x20", 200.0),
     )
 
     def __init__(self, parent=None):
