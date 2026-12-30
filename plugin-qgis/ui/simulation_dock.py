@@ -1,11 +1,11 @@
-from qgis.PyQt.QtCore import pyqtSignal
+from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
     QDockWidget,
-    QDoubleSpinBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -32,9 +32,16 @@ class SimulationDock(QDockWidget):
         ("x20", 200.0),
     )
 
+    SHIP_SPEED_MIN_KN = 5
+    SHIP_SPEED_UNLIMITED_POS = 30
+
     def __init__(self, parent=None):
         super().__init__("Cetaceans vs Ships", parent)
         self.setObjectName("CetaceansVsShipsDock")
+
+        self._confirmed_speed_knots = None
+        self._pending_speed_knots = None
+        self._speed_error_message = None
 
         self.container = QWidget(self)
         self.layout = QVBoxLayout(self.container)
@@ -120,30 +127,35 @@ class SimulationDock(QDockWidget):
         self.sim_speed_group = sim_speed_group
         sim_speed_group.setEnabled(False)
 
-        # Vitesse maximale des navires.
-        # 0 signifie : aucune limite globale.
-        speed_group = QGroupBox("Vitesse maximale des navires")
+        # Limite de vitesse des navires.
+        # La butée droite (30) représente aucune limite globale (0 envoyé à l'API).
+        speed_group = QGroupBox("Limite de vitesse des navires")
         speed_layout = QVBoxLayout(speed_group)
 
         speed_row = QHBoxLayout()
 
-        self.speed_input = QDoubleSpinBox()
-        self.speed_input.setRange(0.0, 30.0)
-        self.speed_input.setDecimals(1)
-        self.speed_input.setSingleStep(0.1)
-        self.speed_input.setSuffix(" nœuds")
-        self.speed_input.setSpecialValueText("Aucune limite")
-        self.speed_input.setValue(0.0)
-        self.speed_input.setMinimumWidth(120)
+        self.speed_slider = QSlider(Qt.Orientation.Horizontal)
+        self.speed_slider.setRange(
+            self.SHIP_SPEED_MIN_KN,
+            self.SHIP_SPEED_UNLIMITED_POS,
+        )
+        self.speed_slider.setSingleStep(1)
+        self.speed_slider.setPageStep(5)
+        self.speed_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.speed_slider.setTickInterval(5)
+        self.speed_slider.setValue(self.SHIP_SPEED_UNLIMITED_POS)
+        self.speed_slider.setTracking(False)
+        self.speed_slider.sliderMoved.connect(self._preview_speed)
+        self.speed_slider.valueChanged.connect(self._emit_speed)
+        self.speed_slider.sliderReleased.connect(
+            self._refresh_speed_label_after_release
+        )
 
-        self.speed_send_button = QPushButton("Envoyer")
-        self.speed_send_button.clicked.connect(self._emit_speed)
+        speed_row.addWidget(QLabel(f"{self.SHIP_SPEED_MIN_KN} kn"))
+        speed_row.addWidget(self.speed_slider, 1)
+        speed_row.addWidget(QLabel("Illimitée"))
 
-        speed_row.addWidget(QLabel("Nouvelle valeur (max 50):"))
-        speed_row.addWidget(self.speed_input, 1)
-        speed_row.addWidget(self.speed_send_button)
-
-        self.speed_state_label = QLabel("Valeur non encore confirmée")
+        self.speed_state_label = QLabel(self._format_confirmed_speed(None))
 
         speed_layout.addLayout(speed_row)
         speed_layout.addWidget(self.speed_state_label)
@@ -192,9 +204,82 @@ class SimulationDock(QDockWidget):
 
         self.setWidget(self.container)
 
-    def _emit_speed(self):
-        """Envoie la valeur saisie au contrôleur."""
-        self.speedChanged.emit(float(self.speed_input.value()))
+    @classmethod
+    def _slider_pos_to_speed(cls, pos):
+        pos_int = int(pos)
+        if pos_int >= cls.SHIP_SPEED_UNLIMITED_POS:
+            return 0.0
+        return float(pos_int)
+
+    @classmethod
+    def _speed_to_slider_pos(cls, speed_knots):
+        if speed_knots is None or float(speed_knots) <= 0.0:
+            return cls.SHIP_SPEED_UNLIMITED_POS
+        pos = int(round(float(speed_knots)))
+        return max(cls.SHIP_SPEED_MIN_KN, min(cls.SHIP_SPEED_UNLIMITED_POS, pos))
+
+    @staticmethod
+    def _format_speed_value(speed_knots):
+        value = float(speed_knots)
+        if value <= 0.0:
+            return "aucune limite"
+        if abs(value - round(value)) < 1e-6:
+            return f"{int(round(value))} nœuds"
+        return f"{value:.1f} nœuds"
+
+    @classmethod
+    def _format_confirmed_speed(cls, speed_knots):
+        if speed_knots is None:
+            return "Limite active : en attente du serveur"
+        value = float(speed_knots)
+        if value <= 0.0:
+            return "Aucune limite active"
+        return f"Limite active : {cls._format_speed_value(value)}"
+
+    def _sync_slider_position(self, speed_knots):
+        if self.speed_slider.isSliderDown():
+            return
+        pos = self._speed_to_slider_pos(speed_knots)
+        self.speed_slider.blockSignals(True)
+        try:
+            self.speed_slider.setValue(pos)
+        finally:
+            self.speed_slider.blockSignals(False)
+
+    def _preview_speed(self, position):
+        target = self._slider_pos_to_speed(position)
+        if target <= 0.0:
+            self.speed_state_label.setText("Relâcher pour appliquer : aucune limite")
+        else:
+            self.speed_state_label.setText(
+                f"Relâcher pour appliquer : {self._format_speed_value(target)}"
+            )
+
+    def _emit_speed(self, position):
+        """Envoie la valeur sélectionnée au contrôleur."""
+        self.speedChanged.emit(self._slider_pos_to_speed(position))
+
+    def _refresh_speed_label_after_release(self):
+        if self._pending_speed_knots is not None:
+            self.speed_state_label.setText(
+                f"Envoi : {self._format_speed_value(self._pending_speed_knots)}…"
+            )
+            return
+
+        if self.speed_slider.sliderPosition() == self.speed_slider.value():
+            self._sync_slider_position(self._confirmed_speed_knots)
+
+        if self._speed_error_message is not None:
+            self.speed_state_label.setText(
+                "Échec de l'envoi. "
+                f"{self._format_confirmed_speed(self._confirmed_speed_knots)}"
+            )
+            self.speed_state_label.setToolTip(self._speed_error_message)
+        else:
+            self.speed_state_label.setText(
+                self._format_confirmed_speed(self._confirmed_speed_knots)
+            )
+            self.speed_state_label.setToolTip("")
 
     @staticmethod
     def _format_sim_speed(steps_per_second):
@@ -338,27 +423,27 @@ class SimulationDock(QDockWidget):
             )
 
     def setSpeedLimit(self, speed_knots):
-        """
-        Met à jour la valeur confirmée par le serveur.
+        """Met à jour la limite de vitesse confirmée par le serveur."""
+        self._confirmed_speed_knots = (
+            None if speed_knots is None else float(speed_knots)
+        )
+        self._pending_speed_knots = None
+        self._speed_error_message = None
 
-        Important : ne modifie pas le champ de saisie.
-        Les mises à jour WebSocket ne doivent pas écraser
-        la valeur que l'utilisateur est en train de saisir.
-        """
-        self.speed_send_button.setEnabled(getattr(self, "api_ready", False))
-
-        self.speed_state_label.setText("Valeur confirmée par le serveur")
+        if not self.speed_slider.isSliderDown():
+            self._sync_slider_position(self._confirmed_speed_knots)
+            self.speed_state_label.setText(
+                self._format_confirmed_speed(self._confirmed_speed_knots)
+            )
+            self.speed_state_label.setToolTip("")
 
     def setSpeedPending(self, speed_knots):
         """Indique qu'une modification est en cours d'envoi."""
-        self.speed_send_button.setEnabled(False)
-
-        if speed_knots > 0:
-            message = f"Envoi de {speed_knots:.1f} nœuds…"
-        else:
-            message = "Envoi de la suppression de limite…"
-
-        self.speed_state_label.setText(message)
+        value = float(speed_knots)
+        self._pending_speed_knots = value
+        self._speed_error_message = None
+        self.speed_state_label.setText(f"Envoi : {self._format_speed_value(value)}…")
+        self.speed_state_label.setToolTip("")
 
     def setSimulationSpeed(self, steps_per_second):
         """Met à jour la cadence confirmée par le serveur."""
@@ -381,10 +466,17 @@ class SimulationDock(QDockWidget):
         self.sim_speed_state_label.setText(f"Erreur : {message}")
 
     def setSpeedError(self, message):
-        """Affiche l'erreur et autorise une nouvelle tentative."""
-        self.speed_send_button.setEnabled(getattr(self, "api_ready", False))
+        """Affiche l'erreur et conserve la dernière limite confirmée."""
+        self._pending_speed_knots = None
+        self._speed_error_message = str(message)
 
-        self.speed_state_label.setText(f"Erreur : {message}")
+        if not self.speed_slider.isSliderDown():
+            self._sync_slider_position(self._confirmed_speed_knots)
+            self.speed_state_label.setText(
+                "Échec de l'envoi. "
+                f"{self._format_confirmed_speed(self._confirmed_speed_knots)}"
+            )
+            self.speed_state_label.setToolTip(self._speed_error_message)
 
     def setRouteMessage(self, message):
         self.status_label.setText(message)

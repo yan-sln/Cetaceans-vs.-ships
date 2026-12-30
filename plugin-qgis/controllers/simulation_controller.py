@@ -45,8 +45,9 @@ class SimulationController(QObject):
         self.current_state = "ready"
         self.last_simulation_time = 0.0
         self.last_snapshot_time = None
-        self.confirmed_ship_speed = 0.0
+        self.confirmed_ship_speed = None
         self.pending_ship_speed = None
+        self.wanted_ship_speed = None
         self.confirmed_steps_per_second = 10.0
         self.pending_steps_per_second = None
         self.has_server_statistics = False
@@ -151,7 +152,7 @@ class SimulationController(QObject):
         self.confirmed_steps_per_second = 10.0
         self.pending_steps_per_second = None
         self.dock.setSimulationSpeed(10.0)
-        self.dock.setSpeedLimit(0)
+        self._reset_ship_speed_state()
 
         # Premier contrôle immédiat, puis toutes les 2 secondes.
         self.health_timer.start()
@@ -167,6 +168,7 @@ class SimulationController(QObject):
         self.server_started = False
         self.api_ready = False
         self.health_request_pending = False
+        self._reset_ship_speed_state()
 
         self.dock.setServerStarted(False)
         self.dock.setApiReady(False)
@@ -215,14 +217,10 @@ class SimulationController(QObject):
             simulation_time,
         )
 
-        # Pris en charge si /health expose ce champ (évolution Go proposée).
-        speed_limit = data.get("ship_speed_limit_kn")
-        if speed_limit is not None and self.pending_ship_speed is None:
-            try:
-                self.confirmed_ship_speed = float(speed_limit)
-                self.dock.setSpeedLimit(self.confirmed_ship_speed)
-            except (TypeError, ValueError):
-                self.log_error("Valeur ship_speed_limit_kn invalide dans /health")
+        self._sync_confirmed_ship_speed(
+            data.get("ship_speed_limit_kn"),
+            "dans /health",
+        )
 
         sps = data.get("steps_per_second")
         if sps is not None and self.pending_steps_per_second is None:
@@ -264,8 +262,16 @@ class SimulationController(QObject):
         elif path == "/simulation/parameters/ship_speed":
             if self.pending_ship_speed is not None:
                 self.confirmed_ship_speed = self.pending_ship_speed
-                self.dock.setSpeedLimit(self.confirmed_ship_speed)
                 self.pending_ship_speed = None
+                if (
+                    self.wanted_ship_speed is not None
+                    and abs(self.wanted_ship_speed - self.confirmed_ship_speed) > 1e-6
+                ):
+                    self.dock.setSpeedPending(self.wanted_ship_speed)
+                    self._send_wanted_ship_speed()
+                else:
+                    self.wanted_ship_speed = None
+                    self.dock.setSpeedLimit(self.confirmed_ship_speed)
 
         elif path == "/simulation/parameters/steps_per_second":
             if self.pending_steps_per_second is not None:
@@ -284,6 +290,7 @@ class SimulationController(QObject):
                 return
 
             self.api_ready = False
+            self._reset_ship_speed_state()
             self.dock.setApiReady(False)
             self.dock.updateSimulationStatus(
                 "API Go indisponible - nouvelle tentative..."
@@ -291,6 +298,7 @@ class SimulationController(QObject):
 
         if path == "/simulation/parameters/ship_speed":
             self.pending_ship_speed = None
+            self.wanted_ship_speed = None
             self.dock.setSpeedLimit(self.confirmed_ship_speed)
             self.dock.setSpeedError(message)
 
@@ -402,13 +410,7 @@ class SimulationController(QObject):
             )
             self.has_server_statistics = True
 
-        speed = statistics.get("ship_speed_limit_kn")
-        if speed is not None and self.pending_ship_speed is None:
-            try:
-                self.confirmed_ship_speed = float(speed)
-                self.dock.setSpeedLimit(self.confirmed_ship_speed)
-            except (TypeError, ValueError):
-                self.log_error("Valeur ship_speed_limit_kn invalide")
+        self._sync_confirmed_ship_speed(statistics.get("ship_speed_limit_kn"))
 
         sps = statistics.get("steps_per_second")
         if sps is not None and self.pending_steps_per_second is None:
@@ -433,15 +435,50 @@ class SimulationController(QObject):
         self.dock.setSimulationSpeedPending(self.pending_steps_per_second)
         self.update_parameter("steps_per_second", self.pending_steps_per_second)
 
+    def _reset_ship_speed_state(self):
+        self.confirmed_ship_speed = None
+        self.pending_ship_speed = None
+        self.wanted_ship_speed = None
+        self.dock.setSpeedLimit(None)
+
+    def _sync_confirmed_ship_speed(self, raw_value, source=""):
+        if raw_value is None or self.pending_ship_speed is not None:
+            return
+        try:
+            parsed = float(raw_value)
+        except (TypeError, ValueError):
+            suffix = f" {source}" if source else ""
+            self.log_error(f"Valeur ship_speed_limit_kn invalide{suffix}")
+            return
+        if (
+            self.confirmed_ship_speed is None
+            or abs(parsed - self.confirmed_ship_speed) > 1e-6
+        ):
+            self.confirmed_ship_speed = parsed
+            self.dock.setSpeedLimit(self.confirmed_ship_speed)
+
+    def _send_wanted_ship_speed(self):
+        if self.wanted_ship_speed is None:
+            return
+        self.pending_ship_speed = self.wanted_ship_speed
+        self.update_parameter("ship_speed", self.pending_ship_speed)
+
     def change_ship_speed(self, speed_knots):
+        target = float(speed_knots)
         if not self.server_started or not self.api_ready:
             self.dock.setSpeedLimit(self.confirmed_ship_speed)
             return
-        if self.pending_ship_speed is not None:
+        if (
+            self.pending_ship_speed is None
+            and self.confirmed_ship_speed is not None
+            and abs(target - self.confirmed_ship_speed) < 1e-6
+        ):
+            self.dock.setSpeedLimit(self.confirmed_ship_speed)
             return
-        self.pending_ship_speed = float(speed_knots)
-        self.dock.setSpeedPending(self.pending_ship_speed)
-        self.update_parameter("ship_speed", self.pending_ship_speed)
+        self.wanted_ship_speed = target
+        self.dock.setSpeedPending(target)
+        if self.pending_ship_speed is None:
+            self._send_wanted_ship_speed()
 
     def update_cetacean_symbology_scale(self, map_scale):
         """Bascule les cétacés entre points colorés (dézoomé) et PNG (zoomé)."""
@@ -588,6 +625,7 @@ class SimulationController(QObject):
         self.server_started = False
         self.api_ready = False
         self.health_request_pending = False
+        self._reset_ship_speed_state()
 
     # ---------------------------------------------------------
     # ZOOM QGIS

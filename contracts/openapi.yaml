@@ -36,6 +36,7 @@ paths:
                 simulation_state: ready
                 simulation_time: 0
                 steps_per_second: 10
+                ship_speed_limit_kn: 0
         "500":
           $ref: "#/components/responses/InternalServerError"
   /simulation/start:
@@ -221,6 +222,9 @@ components:
         steps_per_second:
           type: number
           description: Cadence cible courante en pas par seconde réelle
+        ship_speed_limit_kn:
+          type: number
+          description: Limite globale de vitesse courante en nœuds (0 = aucune)
     CommandResponse:
       type: object
       required: [success, message]
