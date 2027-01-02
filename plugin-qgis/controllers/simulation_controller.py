@@ -160,7 +160,8 @@ class SimulationController(QObject):
 
         days = self.dock.duration_combo.currentData()
         traffic = self.dock.traffic_combo.currentData()
-        if not self.server_manager.start(days=days, traffic=traffic):
+        cetaceans = self.dock.cetacean_combo.currentData()
+        if not self.server_manager.start(days=days, traffic=traffic, cetaceans=cetaceans):
             self.dock.updateSimulationStatus("Impossible de démarrer le serveur Go")
 
     def handle_server_started(self):

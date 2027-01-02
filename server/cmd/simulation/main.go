@@ -35,7 +35,11 @@ func main() {
 	flag.Float64Var(&p.LimiteZMPV, "limite-zmpv", p.LimiteZMPV, "vitesse maximale (nœuds) dans la zone maritime particulièrement vulnérable (0 = aucune)")
 	flag.BoolVar(&p.Bruit, "bruit", p.Bruit, "les cétacés fuient le bruit des navires")
 	flag.Float64Var(&p.Trafic, "trafic", p.Trafic, "facteur de trafic hors bateaux d’observation (0.5 à 3)")
+	flag.Float64Var(&p.Cetaces, "cetaces", p.Cetaces, "multiplicateur de population par espèce (0.5 à 3)")
 	flag.Parse()
+	if math.IsNaN(p.Cetaces) || p.Cetaces < 0.5 || p.Cetaces > 3 {
+		log.Fatal("-cetaces doit être compris entre 0.5 et 3")
+	}
 	if math.IsNaN(p.Trafic) || p.Trafic < 0.5 || p.Trafic > 3 {
 		log.Fatal("-trafic doit être compris entre 0.5 et 3")
 	}

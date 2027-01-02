@@ -65,20 +65,25 @@ class SimulationDock(QDockWidget):
         self.duration_combo.setToolTip(
             "Durée fixée au démarrage du serveur. Réinitialiser conserve ce choix."
         )
-        server_row.addWidget(QLabel("Durée :"))
-        server_row.addWidget(self.duration_combo)
-        self.traffic_combo = QComboBox()
-        for factor in (0.5, 1, 1.5, 2, 3):
-            label = str(factor).replace(".", ",")
-            self.traffic_combo.addItem(f"×{label}", factor)
-        self.traffic_combo.setCurrentIndex(1)
+        self.traffic_combo = self._multiplier_combo()
         self.traffic_combo.setToolTip(
             "×1 correspond au trafic de référence. "
             "Le nombre de bateaux d’observation reste fixe."
         )
-        server_row.addWidget(QLabel("Trafic :"))
-        server_row.addWidget(self.traffic_combo)
+        self.cetacean_combo = self._multiplier_combo()
+        self.cetacean_combo.setToolTip(
+            "Le même facteur est appliqué à chaque espèce. ×1 garde la population de référence."
+        )
         server_row.addWidget(self.server_button)
+
+        settings_row = QHBoxLayout()
+        for label, combo in (
+            ("Durée", self.duration_combo),
+            ("Trafic", self.traffic_combo),
+            ("Cétacés", self.cetacean_combo),
+        ):
+            settings_row.addWidget(QLabel(f"{label} :"))
+            settings_row.addWidget(combo, 1)
 
         # Temps et indicateurs
         metrics = QGroupBox("Suivi")
@@ -211,6 +216,7 @@ class SimulationDock(QDockWidget):
         # Assemblage du panneau
         self.layout.addWidget(self.title_label)
         self.layout.addLayout(server_row)
+        self.layout.addLayout(settings_row)
         self.layout.addWidget(self.status_label)
         self.layout.addWidget(self.simulation_status_label)
         self.layout.addWidget(metrics)
@@ -374,9 +380,19 @@ class SimulationDock(QDockWidget):
             )
         )
 
+    @staticmethod
+    def _multiplier_combo():
+        combo = QComboBox()
+        for factor in (0.5, 1, 1.5, 2, 3):
+            label = str(factor).replace(".", ",")
+            combo.addItem(f"×{label}", factor)
+        combo.setCurrentIndex(1)
+        return combo
+
     def setServerStarted(self, started):
         self.duration_combo.setEnabled(not started)
         self.traffic_combo.setEnabled(not started)
+        self.cetacean_combo.setEnabled(not started)
         self.server_button.setEnabled(True)
 
         self.server_button.setText(
