@@ -8,6 +8,7 @@ from qgis.core import (
     QgsRectangle,
 )
 from qgis.PyQt.QtCore import QObject, QTimer
+from qgis.PyQt.QtWidgets import QMessageBox
 
 from ..services.entity_updater import EntityUpdater
 from ..services.http_client import HttpClient
@@ -95,7 +96,7 @@ class SimulationController(QObject):
         self.clock_timer.start()
 
         # Signaux de l'interface.
-        self.dock.serverStartRequested.connect(self.start_server)
+        self.dock.serverToggleRequested.connect(self.toggle_server)
         self.dock.startRequested.connect(self.start_simulation)
         self.dock.pauseRequested.connect(self.pause_simulation)
         self.dock.resumeRequested.connect(self.resume_simulation)
@@ -115,6 +116,27 @@ class SimulationController(QObject):
     # ---------------------------------------------------------
     # PROCESSUS GO
     # ---------------------------------------------------------
+
+    def toggle_server(self):
+        if not self.server_started:
+            self.start_server()
+            return
+
+        if self.current_state in ("running", "paused"):
+            buttons = QMessageBox.StandardButton
+            answer = QMessageBox.question(
+                self.dock,
+                "Arrêter le serveur ?",
+                "La simulation en cours sera perdue. Continuer ?",
+                buttons.Yes | buttons.No,
+                buttons.No,
+            )
+            if answer != buttons.Yes:
+                return
+
+        # Seul le signal processFinished déverrouille le choix de durée.
+        if not self.server_manager.stop() and self.server_started:
+            self.dock.updateSimulationStatus("Échec de l’arrêt du serveur")
 
     def start_server(self):
         """Prépare les couches puis lance Go."""
@@ -136,7 +158,8 @@ class SimulationController(QObject):
             )
             return
 
-        if not self.server_manager.start():
+        days = self.dock.duration_combo.currentData()
+        if not self.server_manager.start(days=days):
             self.dock.updateSimulationStatus("Impossible de démarrer le serveur Go")
 
     def handle_server_started(self):
@@ -148,7 +171,12 @@ class SimulationController(QObject):
         self.dock.setApiReady(False)
         self.dock.updateSimulationStatus("Processus Go démarré - API en attente")
         self.dock.updateStatistics(0, 0)
-        self.dock.updateTimes(0, "0 s")
+        self.current_state = "ready"
+        self.last_simulation_time = 0.0
+        self.last_snapshot_time = None
+        self.has_server_statistics = False
+        self._reset_runtime_clock()
+        self.layer_manager.clearCollisionLayer()
         self.confirmed_steps_per_second = 10.0
         self.pending_steps_per_second = None
         self.dock.setSimulationSpeed(10.0)
@@ -170,6 +198,7 @@ class SimulationController(QObject):
         self.health_request_pending = False
         self._reset_ship_speed_state()
 
+        self.entity_updater.clear()
         self.dock.setServerStarted(False)
         self.dock.setApiReady(False)
         self.dock.updateSimulationStatus(f"Serveur arrêté (code {exit_code})")
@@ -191,6 +220,8 @@ class SimulationController(QObject):
         self.http_client.get_health()
 
     def handle_health_response(self, data):
+        if not self.server_started:
+            return
         self.health_request_pending = False
 
         if data.get("status") != "ready":
@@ -235,6 +266,8 @@ class SimulationController(QObject):
     def handle_command_success(self, path, data):
         """Traite la confirmation d'une commande REST."""
 
+        if not self.server_started:
+            return
         message = data.get("message", "Commande exécutée")
 
         self.log_info(f"{path} : {message}")
@@ -689,6 +722,8 @@ class SimulationController(QObject):
         canvas.refresh()
 
     def handle_websocket_connected(self):
+        if not self.server_started:
+            return
         QgsMessageLog.logMessage(
             "Connexion WebSocket établie", "Cetaceans vs Ships", Qgis.Info
         )
@@ -704,6 +739,8 @@ class SimulationController(QObject):
 
     def handle_websocket_message(self, message):
         """Traite les messages du contrat WebSocket du serveur Go."""
+        if not self.server_started:
+            return
         message_type = message.get("type")
 
         if message_type == "snapshot":

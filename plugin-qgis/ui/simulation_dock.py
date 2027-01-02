@@ -1,5 +1,6 @@
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
+    QComboBox,
     QDockWidget,
     QGroupBox,
     QHBoxLayout,
@@ -14,7 +15,7 @@ from qgis.PyQt.QtWidgets import (
 class SimulationDock(QDockWidget):
     """Panneau compact de pilotage de la simulation."""
 
-    serverStartRequested = pyqtSignal()
+    serverToggleRequested = pyqtSignal()
     startRequested = pyqtSignal()
     pauseRequested = pyqtSignal()
     resumeRequested = pyqtSignal()
@@ -56,8 +57,16 @@ class SimulationDock(QDockWidget):
         server_row = QHBoxLayout()
         self.server_label = QLabel("Serveur : arrêté")
         self.server_button = QPushButton("Démarrer le serveur")
-        self.server_button.clicked.connect(self.serverStartRequested.emit)
+        self.server_button.clicked.connect(self.serverToggleRequested.emit)
         server_row.addWidget(self.server_label, 1)
+        self.duration_combo = QComboBox()
+        for days in (30, 60, 90, 180, 365):
+            self.duration_combo.addItem(f"{days} jours", days)
+        self.duration_combo.setToolTip(
+            "Durée fixée au démarrage du serveur. Réinitialiser conserve ce choix."
+        )
+        server_row.addWidget(QLabel("Durée :"))
+        server_row.addWidget(self.duration_combo)
         server_row.addWidget(self.server_button)
 
         # Temps et indicateurs
@@ -355,10 +364,11 @@ class SimulationDock(QDockWidget):
         )
 
     def setServerStarted(self, started):
-        self.server_button.setEnabled(not started)
+        self.duration_combo.setEnabled(not started)
+        self.server_button.setEnabled(True)
 
         self.server_button.setText(
-            "Serveur démarré" if started else "Démarrer le serveur"
+            "Arrêter le serveur" if started else "Démarrer le serveur"
         )
 
         self.server_label.setText(
