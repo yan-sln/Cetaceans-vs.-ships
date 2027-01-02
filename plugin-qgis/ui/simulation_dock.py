@@ -67,6 +67,17 @@ class SimulationDock(QDockWidget):
         )
         server_row.addWidget(QLabel("Durée :"))
         server_row.addWidget(self.duration_combo)
+        self.traffic_combo = QComboBox()
+        for factor in (0.5, 1, 1.5, 2, 3):
+            label = str(factor).replace(".", ",")
+            self.traffic_combo.addItem(f"×{label}", factor)
+        self.traffic_combo.setCurrentIndex(1)
+        self.traffic_combo.setToolTip(
+            "×1 correspond au trafic de référence. "
+            "Le nombre de bateaux d’observation reste fixe."
+        )
+        server_row.addWidget(QLabel("Trafic :"))
+        server_row.addWidget(self.traffic_combo)
         server_row.addWidget(self.server_button)
 
         # Temps et indicateurs
@@ -365,6 +376,7 @@ class SimulationDock(QDockWidget):
 
     def setServerStarted(self, started):
         self.duration_combo.setEnabled(not started)
+        self.traffic_combo.setEnabled(not started)
         self.server_button.setEnabled(True)
 
         self.server_button.setText(
