@@ -36,7 +36,13 @@ func main() {
 	flag.BoolVar(&p.Bruit, "bruit", p.Bruit, "les cétacés fuient le bruit des navires")
 	flag.Float64Var(&p.Trafic, "trafic", p.Trafic, "facteur de trafic hors bateaux d’observation (0.5 à 3)")
 	flag.Float64Var(&p.Cetaces, "cetaces", p.Cetaces, "multiplicateur de population par espèce (0.5 à 3)")
+	refreshMS := flag.Int("refresh-ms", 50, "intervalle entre deux envois vers QGIS (50, 250 ou 1000 ms)")
+	flag.BoolVar(&p.Variantes, "variantes", false, "activer les trois routes secondaires des ferries")
 	flag.Parse()
+	if *refreshMS != 50 && *refreshMS != 250 && *refreshMS != 1000 {
+		log.Fatal("-refresh-ms doit valoir 50, 250 ou 1000")
+	}
+	refresh := time.Duration(*refreshMS) * time.Millisecond
 	if math.IsNaN(p.Cetaces) || p.Cetaces < 0.5 || p.Cetaces > 3 {
 		log.Fatal("-cetaces doit être compris entre 0.5 et 3")
 	}
@@ -60,8 +66,8 @@ func main() {
 	runtime, err := simulation.NewRuntime(factory, simulation.RuntimeConfig{
 		MaxStep:                 int(*days * 86400 / p.Dt),
 		StepsPerSecond:          *stepsPerSecond,
-		PublishInterval:         50 * time.Millisecond,
-		CetaceanPublishInterval: 250 * time.Millisecond,
+		PublishInterval:         refresh,
+		CetaceanPublishInterval: max(refresh, 250*time.Millisecond),
 	})
 	if err != nil {
 		log.Fatalf("Initialisation du moteur impossible : %v", err)

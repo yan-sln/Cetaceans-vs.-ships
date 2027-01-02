@@ -377,8 +377,20 @@ class LayerManager:
         ]
         """
 
-        if self._getLiveLayer("routes") is None or self.routes_layer.featureCount() > 0:
+        if self._getLiveLayer("routes") is None:
             return
+
+        # On peut relancer le serveur avec ou sans les trois détours.
+        layer = self.routes_layer
+        if layer.featureCount() > 0 or layer.subsetString():
+            previous = layer.subsetString()
+            self.showAllRoutes()
+            current = {f["route_id"] for f in layer.getFeatures()}
+            if current == {r["id"] for r in routes}:
+                layer.setSubsetString(previous)
+                return
+            if not layer.dataProvider().deleteFeatures(list(layer.allFeatureIds())):
+                raise RuntimeError("Impossible de remplacer les anciennes routes")
 
         features = []
 
@@ -420,8 +432,7 @@ class LayerManager:
         Affiche une route alternative si le snapshot Go contient son identifiant.
 
         Les identifiants attendus sont route_A / route_B / route_C (ou A / B / C).
-        Le serveur actuel fournit des routes métier telles que cargo_01 :
-        aucune correspondance A/B/C n'est donc supposée arbitrairement.
+        Le filtre sert uniquement à isoler le détour sur la carte.
         """
         if self._getLiveLayer("routes") is None:
             return False
@@ -784,8 +795,7 @@ class LayerManager:
 
         entities = snapshot.get("entities", [])
 
-        # Les routes sont statiques : elles sont chargées depuis le snapshot
-        # initial si elles ne sont pas déjà présentes dans la couche.
+        # Les routes dépendent du scénario choisi au démarrage.
         routes = snapshot.get("routes", [])
         if routes:
             self.loadRoutes(routes)

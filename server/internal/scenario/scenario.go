@@ -44,6 +44,7 @@ import (
 // Params : paramètres du scénario. Les chemins partent du dossier où on lance
 // le programme (server/).
 type Params struct {
+	Variantes            bool // trois détours pour les ferries
 	Bathy, Routes, Zones string
 
 	Dt          float64 // pas de temps (s)
@@ -155,6 +156,12 @@ func Build(p Params) (*Scenario, error) {
 		return nil, err
 	}
 	routes = slices.DeleteFunc(routes, func(r env.Route) bool { return retirees[r.Name] })
+	if p.Variantes {
+		routes, err = ajouterVariantes(routes, grid, zones)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var objects []env.Object
 	for _, r := range routes {
 		objects = append(objects, r)

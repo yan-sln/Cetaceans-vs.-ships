@@ -38,7 +38,7 @@ class ServerManager(QObject):
         self.process.readyReadStandardOutput.connect(self._read_stdout)
         self.process.readyReadStandardError.connect(self._read_stderr)
 
-    def start(self, days=30, traffic=1, cetaceans=1):
+    def start(self, days=30, traffic=1, cetaceans=1, refresh_ms=50, variants=False):
         """Lance l'exécutable Go embarqué, sans dépendre de go run."""
 
         if self.process.state() != QProcess.ProcessState.NotRunning:
@@ -76,7 +76,13 @@ class ServerManager(QObject):
         self.process.setWorkingDirectory(str(self.server_dir))
         self.process.setProgram(str(self.executable))
         self.process.setArguments(
-            ["-days", str(days), "-trafic", str(traffic), "-cetaces", str(cetaceans)]
+            [
+                "-days", str(days),
+                "-trafic", str(traffic),
+                "-cetaces", str(cetaceans),
+                "-refresh-ms", str(refresh_ms),
+                *(["-variantes"] if variants else []),
+            ]
         )
 
         self.statusChanged.emit("Démarrage du serveur Go...")

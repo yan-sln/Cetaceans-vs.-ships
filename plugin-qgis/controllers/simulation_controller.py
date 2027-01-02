@@ -161,7 +161,11 @@ class SimulationController(QObject):
         days = self.dock.duration_combo.currentData()
         traffic = self.dock.traffic_combo.currentData()
         cetaceans = self.dock.cetacean_combo.currentData()
-        if not self.server_manager.start(days=days, traffic=traffic, cetaceans=cetaceans):
+        refresh_ms = self.dock.refresh_combo.currentData()
+        if not self.server_manager.start(
+            days=days, traffic=traffic, cetaceans=cetaceans, refresh_ms=refresh_ms,
+            variants=self.dock.variants_box.isChecked(),
+        ):
             self.dock.updateSimulationStatus("Impossible de démarrer le serveur Go")
 
     def handle_server_started(self):
@@ -201,6 +205,7 @@ class SimulationController(QObject):
         self._reset_ship_speed_state()
 
         self.entity_updater.clear()
+        self.layer_manager.showAllRoutes()
         self.dock.setServerStarted(False)
         self.dock.setApiReady(False)
         self.dock.updateSimulationStatus(f"Serveur arrêté (code {exit_code})")
@@ -407,6 +412,7 @@ class SimulationController(QObject):
         self.dock.updateTimes(
             elapsed,
             self.format_simulated_time(self.last_simulation_time),
+            self.last_simulation_time,
         )
 
     def update_simulation_state(self, state, simulation_time=None):
@@ -527,6 +533,10 @@ class SimulationController(QObject):
 
     def select_route_for_display(self, route_key):
         try:
+            self.layer_manager.showAllRoutes()
+            if not route_key:
+                self.dock.setRouteMessage("Toutes les routes sont affichées")
+                return
             visible = self.layer_manager.showRouteAlternative(route_key)
         except Exception as error:
             self.log_error(f"Impossible d'afficher la route {route_key} : {error}")
@@ -546,7 +556,7 @@ class SimulationController(QObject):
 
     def flush_pending_updates(self):
         """Applique les mises à jour en attente aux couches QGIS."""
-        next_interval = self.REFRESH_INTERVAL_MS
+        next_interval = self.dock.refresh_combo.currentData()
         try:
             if not self.entity_updater.has_pending_updates():
                 return
@@ -732,7 +742,7 @@ class SimulationController(QObject):
 
         # Le snapshot initial va arriver automatiquement.
         # On démarre le rafraîchissement QGIS.
-        self.refresh_timer.start(self.REFRESH_INTERVAL_MS)
+        self.refresh_timer.start(self.dock.refresh_combo.currentData())
 
     def handle_websocket_disconnected(self):
         QgsMessageLog.logMessage(

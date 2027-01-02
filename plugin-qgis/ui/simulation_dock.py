@@ -1,5 +1,6 @@
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDockWidget,
     QGroupBox,
@@ -189,13 +190,25 @@ class SimulationDock(QDockWidget):
         speed_group.setEnabled(False)
 
         # Sélection visuelle des routes alternatives.
-        routes_group = QGroupBox("Routes secondaires")
+        routes_group = QGroupBox("Routes secondaires des ferries")
         routes_layout = QHBoxLayout(routes_group)
 
+        self.variants_box = QCheckBox("Activer les détours")
+        self.variants_box.setToolTip(
+            "Avant de démarrer, partager le trafic de trois lignes entre les deux trajets."
+        )
+        routes_layout.addWidget(self.variants_box)
         self.route_buttons = {}
+        labels = {
+            "A": "Santa Cruz de Tenerife – Agaete",
+            "B": "San Sebastián de La Gomera – Los Cristianos",
+            "C": "Las Palmas – Morro Jable",
+        }
 
         for route in ("A", "B", "C"):
-            button = QPushButton(f"Route {route}")
+            button = QPushButton(f"Voir {route}")
+            button.setToolTip(labels[route] + " · Recliquer pour tout afficher")
+            button.setEnabled(False)
             button.setCheckable(True)
             button.clicked.connect(
                 lambda checked, key=route: self._select_route(key, checked)
@@ -203,7 +216,6 @@ class SimulationDock(QDockWidget):
             routes_layout.addWidget(button)
             self.route_buttons[route] = button
 
-        routes_group.setEnabled(False)
         self.routes_group = routes_group
 
         # État des couches QGIS
@@ -214,7 +226,19 @@ class SimulationDock(QDockWidget):
         self.entity_counts_label.setWordWrap(True)
 
         # Assemblage du panneau
-        self.layout.addWidget(self.title_label)
+        header = QHBoxLayout()
+        header.addWidget(self.title_label, 1)
+        header.addWidget(QLabel("Actualisation :"))
+        self.refresh_combo = QComboBox()
+        self.refresh_combo.addItem("20 Hz (par défaut)", 50)
+        self.refresh_combo.addItem("4 Hz", 250)
+        self.refresh_combo.addItem("1 Hz", 1000)
+        self.refresh_combo.setToolTip(
+            "Fréquence cible de la carte. À 1 Hz, les positions arrivent environ "
+            "une fois par seconde. Le moteur calcule toujours chaque pas."
+        )
+        header.addWidget(self.refresh_combo)
+        self.layout.addLayout(header)
         self.layout.addLayout(server_row)
         self.layout.addLayout(settings_row)
         self.layout.addWidget(self.status_label)
@@ -330,7 +354,7 @@ class SimulationDock(QDockWidget):
 
     def _select_route(self, route, checked):
         if not checked:
-            self.route_buttons[route].setChecked(True)
+            route = ""
 
         for key, button in self.route_buttons.items():
             button.setChecked(key == route)
@@ -390,6 +414,10 @@ class SimulationDock(QDockWidget):
         return combo
 
     def setServerStarted(self, started):
+        self.variants_box.setEnabled(not started)
+        for button in self.route_buttons.values():
+            button.setChecked(False)
+        self.refresh_combo.setEnabled(not started)
         self.duration_combo.setEnabled(not started)
         self.traffic_combo.setEnabled(not started)
         self.cetacean_combo.setEnabled(not started)
@@ -412,7 +440,7 @@ class SimulationDock(QDockWidget):
         self.controls_group.setEnabled(ready)
         self.sim_speed_group.setEnabled(ready)
         self.speed_group.setEnabled(ready)
-        self.routes_group.setEnabled(ready)
+        show_variants = ready and self.variants_box.isChecked()
 
         if not ready:
             for button in self.sim_speed_buttons.values():
@@ -433,10 +461,15 @@ class SimulationDock(QDockWidget):
                 button.setEnabled(True)
 
             for button in self.route_buttons.values():
-                button.setEnabled(True)
+                button.setEnabled(show_variants)
 
-    def updateTimes(self, real_seconds, simulated_label):
-        self.real_time_label.setText(f"Temps d'exécution : {real_seconds:.0f} s")
+    def updateTimes(self, real_seconds, simulated_label, simulated_seconds=0):
+        label = f"Temps d'exécution : {real_seconds:.0f} s"
+        if real_seconds >= 1:
+            # Un pas représente une minute simulée.
+            rate = simulated_seconds / (60 * real_seconds)
+            label += f"  ·  Moyenne : {rate:.1f} pas/s"
+        self.real_time_label.setText(label)
 
         self.simulated_time_label.setText(f"Temps simulé : {simulated_label}")
 
