@@ -1,3 +1,5 @@
+from secrets import randbelow
+
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
@@ -8,6 +10,7 @@ from qgis.PyQt.QtWidgets import (
     QLabel,
     QPushButton,
     QSlider,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -75,6 +78,18 @@ class SimulationDock(QDockWidget):
         self.cetacean_combo.setToolTip(
             "Le même facteur est appliqué à chaque espèce. ×1 garde la population de référence."
         )
+        self.seed_input = QSpinBox()
+        self.seed_input.setRange(1, 999_999_999)
+        self.seed_input.setValue(1)
+        self.seed_input.setToolTip(
+            "Garde la même seed et les mêmes réglages pour rejouer un essai."
+        )
+        self.seed_button = QPushButton("Aléatoire")
+        self.seed_button.setToolTip("Choisir une autre seed avant de lancer le serveur")
+        self.seed_button.clicked.connect(self._draw_seed)
+        server_row.addWidget(QLabel("Seed :"))
+        server_row.addWidget(self.seed_input)
+        server_row.addWidget(self.seed_button)
         server_row.addWidget(self.server_button)
 
         settings_row = QHBoxLayout()
@@ -413,7 +428,16 @@ class SimulationDock(QDockWidget):
         combo.setCurrentIndex(1)
         return combo
 
+    def _draw_seed(self):
+        # On saute la valeur actuelle pour avoir une nouvelle seed à chaque clic.
+        value = 1 + randbelow(self.seed_input.maximum() - 1)
+        if value >= self.seed_input.value():
+            value += 1
+        self.seed_input.setValue(value)
+
     def setServerStarted(self, started):
+        self.seed_input.setEnabled(not started)
+        self.seed_button.setEnabled(not started)
         self.variants_box.setEnabled(not started)
         for button in self.route_buttons.values():
             button.setChecked(False)

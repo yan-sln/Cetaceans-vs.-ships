@@ -165,6 +165,7 @@ class SimulationController(QObject):
         if not self.server_manager.start(
             days=days, traffic=traffic, cetaceans=cetaceans, refresh_ms=refresh_ms,
             variants=self.dock.variants_box.isChecked(),
+            seed=self.dock.seed_input.value(),
         ):
             self.dock.updateSimulationStatus("Impossible de démarrer le serveur Go")
 
